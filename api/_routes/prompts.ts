@@ -455,6 +455,20 @@ export async function promptStateFor(coupleId: string, userId: string) {
     /** A different question is only available while nobody has answered yet. */
     canSkip: answers.length === 0 && prompt.skipsLeft > 0,
     skipsLeft: prompt.skipsLeft,
+    /**
+     * WHY skipping is unavailable, so the UI can say so instead of rendering
+     * nothing. A control that silently disappears reads as broken: the first
+     * report of this feature was "the skip button is nowhere to be seen", and
+     * it was working correctly the whole time, just invisible with no reason
+     * given. The server owns the rule, so the server names the reason too
+     * rather than leaving the client to re-derive it and drift.
+     */
+    skipBlocked:
+      answers.length === 0 && prompt.skipsLeft > 0
+        ? null
+        : answers.length > 0
+          ? ('answered' as const)
+          : ('spent' as const),
   };
 }
 

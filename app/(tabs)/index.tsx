@@ -57,6 +57,8 @@ interface PromptState {
   /** False once either of you has answered: the question is theirs by then. */
   canSkip?: boolean;
   skipsLeft?: number;
+  /** Why not, so the card can say so rather than showing nothing. */
+  skipBlocked?: 'answered' | 'spent' | null;
   streak?: StreakState;
 }
 
@@ -446,8 +448,10 @@ export default function Home() {
                 )}
                 <PrimaryButton inverted title="Answer" onPress={() => setAnswerOpen(true)} />
                 {/* Skipping is offered only while the question is still nobody's:
-                    once either of you answers, their words belong to it. */}
-                {data.prompt.canSkip && (
+                    once either of you answers, their words belong to it. When it
+                    is unavailable we SAY SO rather than hiding the row, because
+                    a control that silently vanishes just reads as broken. */}
+                {data.prompt.canSkip ? (
                   <Pressable onPress={skipPrompt} disabled={skipping} hitSlop={8} style={styles.skipRow}>
                     <Shuffle size={13} color={colors.onSealed} strokeWidth={1.75} />
                     <Text style={styles.skipText}>
@@ -456,7 +460,15 @@ export default function Home() {
                         : `Ask us something else (${data.prompt.skipsLeft} left today)`}
                     </Text>
                   </Pressable>
-                )}
+                ) : data.prompt.skipBlocked === 'answered' ? (
+                  <Text style={styles.skipBlockedText}>
+                    {`${authPartner?.display_name ?? 'They'} already answered, so today's question is staying put.`}
+                  </Text>
+                ) : data.prompt.skipBlocked === 'spent' ? (
+                  <Text style={styles.skipBlockedText}>
+                    You have used both of today's skips. A new question arrives tomorrow.
+                  </Text>
+                ) : null}
                 {data.streak?.atRisk && data.streak.current >= 1 && (
                   <Text style={[text.caption, { color: colors.onSealed, textAlign: 'center', marginTop: sp.md }]}>
                     Answer today to keep your {data.streak.current} day streak going.
@@ -1494,6 +1506,13 @@ const styles = StyleSheet.create({
     opacity: 0.85,
   },
   skipText: { ...text.caption, color: colors.onSealed },
+  skipBlockedText: {
+    ...text.caption,
+    color: colors.onSealed,
+    opacity: 0.6,
+    textAlign: 'center',
+    marginTop: sp.md,
+  },
   promptQuestion: {
     ...text.bodySerif,
     fontSize: 22,

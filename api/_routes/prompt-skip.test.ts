@@ -147,3 +147,47 @@ describe('what the skip actually deals', () => {
     expect(offsetRead.text).not.toContain('prompt_date <= $2');
   });
 });
+
+/**
+ * The UI has to be able to say WHY it cannot skip. The first report of this
+ * feature was "the skip button is nowhere to be seen" when the rule was working
+ * perfectly: the partner had answered, so the control correctly hid itself and
+ * said nothing at all, which is indistinguishable from broken.
+ */
+describe('why skipping is unavailable', () => {
+  it('names the reason as "answered" once someone has answered', async () => {
+    const { promptStateFor } = await import('./prompts');
+    h.answers = [{ user_id: 'user-B' }];
+    const state = await promptStateFor('couple-1', 'user-A');
+    expect(state.canSkip).toBe(false);
+    expect(state.skipBlocked).toBe('answered');
+  });
+
+  it('names it "spent" when both skips are gone but nobody has answered', async () => {
+    const { promptStateFor } = await import('./prompts');
+    h.answers = [];
+    h.existing = { text: 'q', skips: 2 };
+    const state = await promptStateFor('couple-1', 'user-A');
+    expect(state.canSkip).toBe(false);
+    expect(state.skipBlocked).toBe('spent');
+  });
+
+  it('names no reason at all while skipping is actually available', async () => {
+    const { promptStateFor } = await import('./prompts');
+    h.answers = [];
+    h.existing = { text: 'q', skips: 0 };
+    const state = await promptStateFor('couple-1', 'user-A');
+    expect(state.canSkip).toBe(true);
+    expect(state.skipBlocked).toBeNull();
+  });
+
+  it('prefers "answered" over "spent" when both are true', async () => {
+    // An answer is the more useful thing to tell someone: the skips would have
+    // reset tomorrow anyway, but the answer is why THIS question is staying.
+    const { promptStateFor } = await import('./prompts');
+    h.answers = [{ user_id: 'user-B' }];
+    h.existing = { text: 'q', skips: 2 };
+    const state = await promptStateFor('couple-1', 'user-A');
+    expect(state.skipBlocked).toBe('answered');
+  });
+});
