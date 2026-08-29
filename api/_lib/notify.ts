@@ -62,7 +62,7 @@ export async function notify(
     const url = routeForKind(kind);
     let delivered = 0;
     for (const o of others) {
-      const result = await sendPush(o.id, { title: 'Ours', body: text, url }, `notify:${kind}`);
+      const result = await sendPush(o.id, { title: 'Ribbon', body: text, url }, `notify:${kind}`);
       if (result.delivered) delivered += 1;
     }
     // The notification text itself is never logged: it names people and can echo

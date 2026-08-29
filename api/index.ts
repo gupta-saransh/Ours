@@ -86,6 +86,7 @@ const routes: Partial<Record<string, Handler>> = {
   home,
   'prompt/today': prompts,
   'prompt/history': prompts,
+  'prompt/skip': prompts,
   dates,
   'dates/:id': dateItem,
   wishlist,

@@ -281,7 +281,7 @@ function PartnerStep({
   return (
     <StepFrame
       title={firstName ? `Welcome, ${firstName}` : 'Welcome'}
-      line="Ours is built for two. Send your person an invite and they land straight in here with you. No codes to read out."
+      line="Ribbon is built for two. Send your person an invite and they land straight in here with you. No codes to read out."
     >
       <PrimaryButton title="Send the invite" onPress={share} disabled={!code} />
       {shared ? <Text style={styles.sharedNote}>{shared}</Text> : null}
@@ -373,7 +373,7 @@ function AnniversaryStep({ onDone }: { onDone: () => void }) {
   return (
     <DateStep
       title="The day it began"
-      line="Put in the day you two started. Ours will count every day since, right on your home screen."
+      line="Put in the day you two started. Ribbon will count every day since, right on your home screen."
       label="Your anniversary"
       cta="Start counting"
       helper="Not sure of the exact day? Pick the one you both call it."
@@ -393,7 +393,7 @@ function BirthdayStep({ name, userId, onDone }: { name: string; userId: string; 
   return (
     <DateStep
       title="Your birthday"
-      line="So they never have to keep it in their head alone. Ours counts it down for you both."
+      line="So they never have to keep it in their head alone. Ribbon counts it down for you both."
       label="Your birthday"
       cta="Add it"
       helper="Your partner adds theirs when they set up their own side."
@@ -440,7 +440,7 @@ function NicknameStep({
   return (
     <StepFrame
       title={`What do you call ${partnerName}?`}
-      line="The name you actually use. Ours will use it everywhere instead of their real one. It is only yours, and they set their own name for you."
+      line="The name you actually use. Ribbon will use it everywhere instead of their real one. It is only yours, and they set their own name for you."
     >
       <TextField label="Your name for them" value={nickname} onChangeText={setNickname} placeholder="Love" />
       <FormError message={error} />
@@ -481,7 +481,7 @@ function NotificationsStep({
   }
 
   // An uninstalled iPhone never reaches this step: the install step comes
-  // first and this ask returns once they reopen Ours from the home screen.
+  // first and this ask returns once they reopen Ribbon from the home screen.
 
   const turnOn = async () => {
     setBusy(true);

@@ -14,7 +14,7 @@ import { errorFields, log } from './log';
  * Until a real domain is verified (an SPF/DKIM DNS step, done outside the code),
  * RESEND_FROM defaults to Resend's shared `onboarding@resend.dev` sender, which
  * only delivers to the address on your own Resend account. Verifying a domain
- * and setting RESEND_FROM to e.g. "Ours <no-reply@yourdomain>" is the only
+ * and setting RESEND_FROM to e.g. "Ribbon <no-reply@yourdomain>" is the only
  * change needed to reach real users, no code edit.
  *
  * RECEIVING ADDRESS: the same sandbox restriction applies in reverse, Resend
@@ -27,7 +27,7 @@ import { errorFields, log } from './log';
 const RESEND_ENDPOINT = 'https://api.resend.com/emails';
 
 /** The default test sender that works with no verified domain (self only). */
-const DEFAULT_FROM = 'Ours <onboarding@resend.dev>';
+const DEFAULT_FROM = 'Ribbon <onboarding@resend.dev>';
 
 export type EmailReason =
   | 'not-configured' // RESEND_API_KEY is unset

@@ -548,7 +548,7 @@ export default function Chat() {
     clearTyping();
     const started = await voice.start();
     if (!started) {
-      toast.show('Ours needs microphone access to record a voice note.');
+      toast.show('Ribbon needs microphone access to record a voice note.');
       return;
     }
     updateMyActivity({ activity: 'recording' });

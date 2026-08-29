@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 
 /**
- * Adding Ours to the home screen.
+ * Adding Ribbon to the home screen.
  *
  * This matters beyond convenience: on iPhone, Web Push only works for an app
  * installed to the home screen FROM SAFARI. A browser tab can never subscribe,

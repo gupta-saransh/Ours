@@ -46,7 +46,7 @@ export default function AppearanceSettings() {
       <SubScreenHeader title="Appearance" onBack={() => router.back()} />
       <ScrollView contentContainerStyle={styles.body}>
         <Text style={[text.caption, { marginBottom: sp.md }]}>
-          Dress your space, for both of you. Your partner wears the new look next time they open Ours.
+          Dress your space, for both of you. Your partner wears the new look next time they open Ribbon.
         </Text>
         <Card>
           {THEME_PRESETS.map((p, i) => {

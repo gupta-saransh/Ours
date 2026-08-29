@@ -30,7 +30,7 @@ function reasonCopy(reason?: string): string {
     case 'send-failed':
       return 'The notification service turned it away. The logs have the details.';
     case 'native-not-provisioned':
-      return 'This build cannot receive them. Use Ours from your home screen.';
+      return 'This build cannot receive them. Use Ribbon from your home screen.';
     default:
       return 'Could not send it.';
   }
@@ -114,7 +114,7 @@ export default function NotificationSettings() {
           <ListRow
             leading={<Bell size={18} color={colors.inkMuted} strokeWidth={1.75} />}
             title="Nudges and new notes"
-            caption="Get them even when Ours is closed. On iPhone, add Ours to your home screen first."
+            caption="Get them even when Ribbon is closed. On iPhone, add Ribbon to your home screen first."
             trailing={
               <Switch
                 value={notificationsOn}

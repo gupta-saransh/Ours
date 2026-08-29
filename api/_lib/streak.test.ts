@@ -72,7 +72,7 @@ describe('computeStreak', () => {
 });
 
 /**
- * The weekly grace day, as the streak screen surfaces it. Ours has no purchase
+ * The weekly grace day, as the streak screen surfaces it. Ribbon has no purchase
  * mechanic, so this one free miss per week is the whole safety net and the UI
  * needs to say plainly whether it is still in hand.
  */

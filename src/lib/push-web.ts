@@ -154,7 +154,7 @@ export async function isWebPushSubscribed(): Promise<boolean> {
 export async function enableWebPush(): Promise<boolean> {
   if (!webPushSupported()) {
     logClientError('push.enable_failed', { step: 'unsupported' });
-    throw new Error('This browser cannot show notifications. Try adding Ours to your home screen first.');
+    throw new Error('This browser cannot show notifications. Try adding Ribbon to your home screen first.');
   }
   const reg =
     (await navigator.serviceWorker.getRegistration()) ?? (await navigator.serviceWorker.register(SW_URL));

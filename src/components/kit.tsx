@@ -1,4 +1,4 @@
-// The Ours component kit. Every screen renders from these primitives; a raw
+// The Ribbon component kit. Every screen renders from these primitives; a raw
 // View with ad hoc padding or a hardcoded hex outside theme.ts is a bug.
 
 import React, { useEffect, useRef, useState } from 'react';

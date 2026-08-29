@@ -1,7 +1,7 @@
 /**
  * Pure date math for the two couple-level reminders the daily milestone cron
  * fires (kind=milestone): the monthly anniversary ("N months together today")
- * and the app-tenure milestone ("50 days with Ours"). Kept out of the route so
+ * and the app-tenure milestone ("50 days with Ribbon"). Kept out of the route so
  * the rules can be unit-tested without a DB (same shape as milestone-countdown.ts
  * and streak.ts).
  *

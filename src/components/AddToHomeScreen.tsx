@@ -11,10 +11,11 @@ import {
   type InstallTarget,
 } from '@/lib/install';
 import { PrimaryButton } from '@/components/kit';
+import { RibbonMark } from './RibbonMark';
 import { colors, font, radius, sp, text } from '@/theme';
 
 /**
- * "Put Ours on your home screen", drawn rather than described.
+ * "Put Ribbon on your home screen", drawn rather than described.
  *
  * A little phone with the button you need circled in gold and an arrow pointing
  * at it, because "tap the share button" is useless if you do not know where the
@@ -82,7 +83,7 @@ export function AddToHomeScreen({ onDone, onSkip }: { onDone: () => void; onSkip
       )}
 
       <Text style={styles.foot}>
-        Open Ours from your home screen afterwards and carry on right where you left off. We do this first so you
+        Open Ribbon from your home screen afterwards and carry on right where you left off. We do this first so you
         never have to do it twice.
       </Text>
     </View>
@@ -94,40 +95,40 @@ const COPY: Record<InstallTarget, { title: string; line: string; steps: string[]
   // from the share sheet. Only the share button's position differs, which the
   // arrow on the phone handles.
   'ios-safari': {
-    title: 'Keep Ours on your home screen',
+    title: 'Keep Ribbon on your home screen',
     line: 'It opens like a real app, and it is the only way an iPhone will let the two of you get notifications.',
     steps: [
       'Tap the share button at the bottom of the screen.',
       'Scroll down the list and choose Add to Home Screen.',
-      'Tap Add, then open Ours from your home screen.',
+      'Tap Add, then open Ribbon from your home screen.',
     ],
   },
   'ios-other': {
-    title: 'Keep Ours on your home screen',
+    title: 'Keep Ribbon on your home screen',
     line: 'It opens like a real app, and it is the only way an iPhone will let the two of you get notifications.',
     steps: [
       'Tap the share button at the top of the screen.',
       'Scroll down the list and choose Add to Home Screen.',
-      'Tap Add, then open Ours from your home screen.',
+      'Tap Add, then open Ribbon from your home screen.',
     ],
   },
   android: {
-    title: 'Keep Ours on your home screen',
+    title: 'Keep Ribbon on your home screen',
     line: 'It opens like a real app, full screen, a tap away from everything else you use.',
     steps: [
       'Tap the three dots at the top right.',
       'Choose Install app, or Add to Home screen.',
-      'Confirm, then open Ours from your home screen.',
+      'Confirm, then open Ribbon from your home screen.',
     ],
   },
   desktop: {
-    title: 'Keep Ours on your home screen',
-    line: 'Ours is happiest on a phone, where it can reach the two of you.',
-    steps: ['Open Ours on your phone to add it there.'],
+    title: 'Keep Ribbon on your home screen',
+    line: 'Ribbon is happiest on a phone, where it can reach the two of you.',
+    steps: ['Open Ribbon on your phone to add it there.'],
   },
   installed: {
     title: 'You are all set',
-    line: 'Ours is already on your home screen.',
+    line: 'Ribbon is already on your home screen.',
     steps: [],
   },
 };
@@ -160,8 +161,8 @@ function PhoneMock({ target }: { target: InstallTarget }) {
         </View>
 
         <View style={styles.phoneScreen}>
-          <Text style={styles.mockWordmark}>Ours</Text>
-          <Text style={styles.mockHeart}>♥</Text>
+          <RibbonMark size={34} />
+          <Text style={styles.mockWordmark}>Ribbon</Text>
         </View>
 
         {/* Bottom bar: where Safari keeps the share button. */}

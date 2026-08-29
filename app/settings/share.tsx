@@ -29,7 +29,7 @@ export default function ShareSettings() {
   const referralLink = (code: string) =>
     Platform.OS === 'web' && typeof window !== 'undefined'
       ? `${window.location.origin}/sign-up?ref=${code}`
-      : `Join us on Ours with code ${code}`;
+      : `Join us on Ribbon with code ${code}`;
 
   const copyReferral = async () => {
     if (!referral?.code) return;
@@ -40,7 +40,7 @@ export default function ShareSettings() {
 
   return (
     <Screen>
-      <SubScreenHeader title="Share Ours" onBack={() => router.back()} />
+      <SubScreenHeader title="Share Ribbon" onBack={() => router.back()} />
       <ScrollView contentContainerStyle={styles.body}>
         <Card>
           <View style={styles.shareHead}>

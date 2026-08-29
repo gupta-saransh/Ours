@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *  - Never nag. A browser grants exactly one real permission prompt, and a
  *    dismissal is remembered forever, so repeated asking permanently costs us
  *    the user.
- *  - Never go silent on someone who just installed Ours to the home screen
+ *  - Never go silent on someone who just installed Ribbon to the home screen
  *    specifically so notifications could work.
  *
  * A localStorage stand-in has to exist before the module is imported, since the
@@ -46,7 +46,7 @@ describe('askIsDue', () => {
   });
 });
 
-describe('after adding Ours to the home screen', () => {
+describe('after adding Ribbon to the home screen', () => {
   it('asks again even while the cooldown is running', () => {
     // The "maybe later" was tapped in a browser tab, where an iPhone could not
     // have subscribed anyway. Installing earns a fresh ask.

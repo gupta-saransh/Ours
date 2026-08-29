@@ -1,10 +1,16 @@
 /**
  * Generates the PWA / Apple touch icons as real PNG files, with no image
  * library dependency (sharp fails to install cleanly on some Windows setups).
- * A tiny hand-rolled PNG encoder draws the brand mark: an oxblood heart on the
- * parchment ground. Re-run with `npx tsx scripts/generate-icons.ts` if the
- * brand colors change. Output lands in public/icons + public/favicon.png so
- * `expo export` copies them into dist/ verbatim.
+ * A tiny hand-rolled PNG encoder draws the brand mark: the Ribbon bow in
+ * oxblood on the parchment ground, with a gold knot. Re-run with
+ * `npx tsx scripts/generate-icons.ts` if the brand colors or the mark change.
+ * Output lands in public/icons + public/favicon.png so `expo export` copies
+ * them into dist/ verbatim.
+ *
+ * THE CURVES ARE THE SAME ONES src/components/RibbonMark.tsx DRAWS, on the same
+ * 24x24 grid. There is no shared renderer (one side is SVG, this side is raw
+ * pixels), so the coordinates below are duplicated on purpose; change one and
+ * you must change the other, or the app icon stops matching the wordmark.
  */
 import { deflateSync } from 'node:zlib';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -13,13 +19,103 @@ import { join } from 'node:path';
 // Brand colors (kept in sync with src/theme.ts by hand; placeholders are fine).
 const PARCHMENT: [number, number, number] = [0xf4, 0xec, 0xdd];
 const OXBLOOD: [number, number, number] = [0x7e, 0x38, 0x2c];
+const GOLD: [number, number, number] = [0xb8, 0x86, 0x2f];
 
-/** Classic heart implicit curve: (x^2 + y^2 - 1)^3 - x^2 y^3 <= 0. */
-function insideHeart(px: number, py: number, size: number): boolean {
-  const u = ((px + 0.5) / size - 0.5) * 3.0;
-  const v = (0.5 - (py + 0.5) / size) * 3.0 + 0.2;
-  const a = u * u + v * v - 1;
-  return a * a * a - u * u * v * v * v <= 0;
+type Pt = { x: number; y: number };
+
+/** One cubic bezier, sampled into points we can measure distance against. */
+function cubic(p0: Pt, p1: Pt, p2: Pt, p3: Pt, steps: number): Pt[] {
+  const out: Pt[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const u = 1 - t;
+    out.push({
+      x: u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x,
+      y: u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y,
+    });
+  }
+  return out;
+}
+
+const P = (x: number, y: number): Pt => ({ x, y });
+
+/**
+ * The mark, as polylines on the 24x24 grid. Two loops crossing at the knot,
+ * then two tails falling out of it. Mirrors RibbonMark.tsx's path data.
+ */
+const STROKES: Pt[][] = [
+  // left loop: out from the knot, round, and back to it
+  [
+    ...cubic(P(12, 10), P(11.4, 5.4), P(2.6, 5.6), P(2.6, 10), 48),
+    ...cubic(P(2.6, 10), P(2.6, 14.2), P(11.4, 14.4), P(12, 10), 48),
+  ],
+  // right loop: the mirror
+  [
+    ...cubic(P(12, 10), P(12.6, 5.4), P(21.4, 5.6), P(21.4, 10), 48),
+    ...cubic(P(21.4, 10), P(21.4, 14.2), P(12.6, 14.4), P(12, 10), 48),
+  ],
+  cubic(P(10.9, 11.9), P(10.2, 15.2), P(8.6, 18.2), P(6.4, 21.2), 36),
+  cubic(P(13.1, 11.9), P(13.8, 15.2), P(15.4, 18.2), P(17.6, 21.2), 36),
+];
+
+const STROKE_WIDTH = 1.9; // grid units, same as the SVG
+const KNOT = P(12, 10);
+const KNOT_R = 1.7;
+
+/** Squared distance from a point to a line segment. */
+function distSqToSegment(px: number, py: number, a: Pt, b: Pt): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  let t = lenSq === 0 ? 0 : ((px - a.x) * dx + (py - a.y) * dy) / lenSq;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const cx = a.x + t * dx;
+  const cy = a.y + t * dy;
+  return (px - cx) * (px - cx) + (py - cy) * (py - cy);
+}
+
+/**
+ * What colour a grid point is, or null for the background. Sampled per pixel
+ * (with 2x2 supersampling by the caller) rather than filled by a scanline
+ * rasteriser, which is far simpler and fast enough for five one-off icons.
+ */
+function markColorAt(gx: number, gy: number): [number, number, number] | null {
+  const knotDx = gx - KNOT.x;
+  const knotDy = gy - KNOT.y;
+  if (knotDx * knotDx + knotDy * knotDy <= KNOT_R * KNOT_R) return GOLD;
+
+  const half = STROKE_WIDTH / 2;
+  const halfSq = half * half;
+  for (const poly of STROKES) {
+    for (let i = 1; i < poly.length; i++) {
+      if (distSqToSegment(gx, gy, poly[i - 1], poly[i]) <= halfSq) return OXBLOOD;
+    }
+  }
+  return null;
+}
+
+/** The mark scaled into a `size` px square, with a little breathing room. */
+function pixelColor(px: number, py: number, size: number): [number, number, number] {
+  // 2x2 supersample, then pick the majority: cheap antialiasing that keeps the
+  // curve edges from looking like staircases at 48px.
+  let ox = 0;
+  let gold = 0;
+  const inset = 0.11; // margin so the bow does not touch the icon edge
+  for (const [sx, sy] of [
+    [0.25, 0.25],
+    [0.75, 0.25],
+    [0.25, 0.75],
+    [0.75, 0.75],
+  ]) {
+    const gx = (((px + sx) / size - inset) / (1 - 2 * inset)) * 24;
+    const gy = (((py + sy) / size - inset) / (1 - 2 * inset)) * 24;
+    const c = markColorAt(gx, gy);
+    if (c === GOLD) gold++;
+    else if (c === OXBLOOD) ox++;
+  }
+  if (gold >= 2) return GOLD;
+  if (ox + gold >= 2) return OXBLOOD;
+  return PARCHMENT;
 }
 
 const CRC_TABLE = (() => {
@@ -55,7 +151,7 @@ function encodePng(size: number): Buffer {
   for (let y = 0; y < size; y++) {
     raw[o++] = 0;
     for (let x = 0; x < size; x++) {
-      const [r, g, b] = insideHeart(x, y, size) ? OXBLOOD : PARCHMENT;
+      const [r, g, b] = pixelColor(x, y, size);
       raw[o++] = r;
       raw[o++] = g;
       raw[o++] = b;

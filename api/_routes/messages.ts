@@ -338,7 +338,7 @@ export default route(['GET', 'POST', 'DELETE'], async (req, res) => {
           log('info', 'chat.push_skipped_active', { couple_id: cid, user_id: o.id });
           continue;
         }
-        await sendPush(o.id, { title: 'Ours', body: push, url: '/chat' }, 'chat');
+        await sendPush(o.id, { title: 'Ribbon', body: push, url: '/chat' }, 'chat');
       }
     } catch (err) {
       log('error', 'chat.push_failed', { couple_id: cid, ...errorFields(err) });

@@ -647,3 +647,32 @@ ALTER TABLE couples ADD COLUMN IF NOT EXISTS secret_ttl_seconds INT NOT NULL DEF
 -- which v26 used), and a message that was never read simply goes back to
 -- waiting rather than being resurrected with a fresh window.
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS timer_started_at TIMESTAMPTZ;
+
+-- ---------------------------------------------------------------------------
+-- v28: skipping the daily prompt.
+--
+-- Until now the day's question was global: `daily_prompts` holds one row per
+-- date and every couple saw the same one. Letting a couple skip makes the
+-- question PER COUPLE, so it needs its own row.
+--
+-- The text is stored, not derived, for the same reason `daily_prompts` stores
+-- it: history has to keep showing the question that was actually asked, even
+-- after the pool grows (it went 114 -> 165 entries recently, which would have
+-- re-pointed every past date if the text were recomputed on read).
+--
+-- `skips` is both the counter for the twice-a-day cap and the amount this
+-- couple has run ahead of the shared rotation. A skipped question is SPENT:
+-- the cursor moves past it, so it does not resurface later in the lap.
+-- Earlier days are unaffected by a later skip, because a day's offset only
+-- counts skips from days before it.
+CREATE TABLE IF NOT EXISTS couple_prompts (
+  couple_id UUID NOT NULL,
+  prompt_date DATE NOT NULL,
+  text STRING NOT NULL,
+  skips INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (couple_id, prompt_date)
+);
+-- Summing a couple's skips before a given day is the hot read (it resolves the
+-- offset on every prompt load), so it gets the index rather than a scan.
+CREATE INDEX IF NOT EXISTS couple_prompts_offset ON couple_prompts (couple_id, prompt_date);

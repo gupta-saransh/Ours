@@ -74,7 +74,7 @@ export function daysSince(iso: string): number {
 /**
  * Is another ask due right now?
  *
- * `standalone` is whether we are running from the home screen. Adding Ours to
+ * `standalone` is whether we are running from the home screen. Adding Ribbon to
  * the home screen is the one event that earns a fresh ask no matter what the
  * schedule says: every earlier "maybe later" was answered in a browser tab,
  * which on an iPhone could not have subscribed even if they had said yes, and

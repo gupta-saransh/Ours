@@ -55,13 +55,13 @@ export interface StepContext {
    */
   canNotify: boolean;
   /**
-   * Should we offer to put Ours on the home screen? True on an iPhone that is
+   * Should we offer to put Ribbon on the home screen? True on an iPhone that is
    * not installed yet (where notifications genuinely depend on it), and on
    * Android only when the browser has handed us a real install prompt.
    */
   offerInstall: boolean;
   /**
-   * True when this browser cannot subscribe to push until Ours is installed
+   * True when this browser cannot subscribe to push until Ribbon is installed
    * (an iPhone outside the home-screen app). The notification ask is pointless
    * until then.
    */
@@ -90,7 +90,7 @@ export function stepsFor(ctx: StepContext): OnboardingStep[] {
         return ctx.offerInstall;
       case 'notifications':
         // On an uninstalled iPhone the browser cannot subscribe at all, so the
-        // ask waits: it returns by itself once they open Ours from the home
+        // ask waits: it returns by itself once they open Ribbon from the home
         // screen and the flow resumes.
         return ctx.canNotify && !ctx.needsInstallFirst;
       default:

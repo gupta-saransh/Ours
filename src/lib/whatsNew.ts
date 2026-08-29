@@ -20,6 +20,15 @@ export interface WhatsNewEntry {
 // Newest first. Add an entry here whenever something user-facing ships.
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-08-29-ribbon',
+    title: 'We are Ribbon now',
+    bullets: [
+      'Same app, new name and a new mark: a bow, because a ribbon is the thing that ties two ends together.',
+      'Find us at theribbonapp.com. Everything you have kept is exactly where you left it.',
+      'Do not fancy today’s question? You can now ask for a different one, twice a day, as long as neither of you has answered yet.',
+    ],
+  },
+  {
     id: '2026-08-20-fresh-questions',
     title: 'Fresh questions',
     bullets: [

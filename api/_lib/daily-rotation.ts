@@ -100,16 +100,30 @@ export function rotationOrder(size: number, salt: string): number[] {
  * distinct. Returns [] for an unparseable date or an empty pool rather than
  * guessing at one.
  */
-export function rotationIndexes(dateStr: string, size: number, count: number, salt: string): number[] {
+export function rotationIndexes(
+  dateStr: string,
+  size: number,
+  count: number,
+  salt: string,
+  /**
+   * How far this couple has run AHEAD of the shared schedule, from skipping.
+   * Skipping the daily prompt advances their own position in the sequence
+   * rather than dealing them a parallel one, so a skipped question is simply
+   * spent: they never see it later, and the no-repeat guarantee still holds
+   * because they are walking the same order, just further along it.
+   */
+  offset = 0
+): number[] {
   const day = dayNumber(dateStr);
   if (day === null || size <= 0 || count <= 0) return [];
+  const shift = Number.isFinite(offset) ? Math.trunc(offset) : 0;
 
   const order = rotationOrder(size, salt);
   const out: number[] = [];
   for (let r = 0; r < count; r++) {
     // One shared sequence across every draw ever made, so position N and
     // position N+1 are always different entries (until the lap wraps).
-    const seq = day * count + r;
+    const seq = day * count + r + shift;
     const pos = ((seq % size) + size) % size; // normalised for pre-epoch dates
     out.push(order[pos]);
   }

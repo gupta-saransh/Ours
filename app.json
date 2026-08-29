@@ -1,9 +1,9 @@
 {
   "expo": {
-    "name": "Ours",
-    "slug": "ours",
+    "name": "Ribbon",
+    "slug": "ribbon",
     "version": "1.0.0",
-    "scheme": "ours",
+    "scheme": "ribbon",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
@@ -11,7 +11,7 @@
     "icon": "./public/icons/icon-512.png",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.guptasaransh.ours",
+      "bundleIdentifier": "com.theribbonapp.app",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       }
@@ -21,13 +21,13 @@
       "permissions": [
         "android.permission.RECORD_AUDIO"
       ],
-      "package": "com.guptasaransh.ours"
+      "package": "com.theribbonapp.app"
     },
     "web": {
       "bundler": "metro",
       "output": "static",
-      "name": "Ours",
-      "shortName": "Ours",
+      "name": "Ribbon",
+      "shortName": "Ribbon",
       "display": "standalone",
       "startUrl": "/",
       "scope": "/",
@@ -42,7 +42,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Ours uses your photo library so you can add pictures to your shared memories."
+          "photosPermission": "Ribbon uses your photo library so you can add pictures to your shared memories."
         }
       ],
       "expo-asset",
@@ -58,7 +58,7 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Ours uses your microphone so you can send voice notes to your person."
+          "microphonePermission": "Ribbon uses your microphone so you can send voice notes to your person."
         }
       ]
     ],

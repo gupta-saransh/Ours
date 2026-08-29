@@ -47,7 +47,7 @@ export default route(['GET', 'POST'], async (req, res) => {
   if (req.body?.test === true) {
     const result = await sendPush(
       user.id,
-      { title: 'Ours', body: 'This is a test. Notifications are working. ♥', url: '/settings' },
+      { title: 'Ribbon', body: 'This is a test. Notifications are working. ♥', url: '/settings' },
       'test'
     );
     log('info', 'push.test', { user_id: user.id, delivered: result.delivered, reason: result.reason });

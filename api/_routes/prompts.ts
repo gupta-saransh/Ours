@@ -199,15 +199,92 @@ export const PROMPT_POOL: string[] = [
  */
 const PROMPT_ROTATION_SALT = 'ours-daily-prompt-v1';
 
-export function promptIndexFor(dateStr: string): number {
-  const [idx] = rotationIndexes(dateStr, PROMPT_POOL.length, 1, PROMPT_ROTATION_SALT);
+export function promptIndexFor(dateStr: string, offset = 0): number {
+  const [idx] = rotationIndexes(dateStr, PROMPT_POOL.length, 1, PROMPT_ROTATION_SALT, offset);
   return idx ?? 0;
 }
 
+/** At most two skips a day, and only while the question is still unanswered. */
+export const MAX_SKIPS_PER_DAY = 2;
+
+/**
+ * How far this couple has run ahead of the shared rotation, counting only days
+ * BEFORE the one being resolved. Skipping is what advances it, so a skipped
+ * question is spent rather than merely postponed.
+ *
+ * Excluding the current day is what keeps history stable: a skip today can
+ * never change which question yesterday asked.
+ */
+async function skipOffsetBefore(coupleId: string, date: string): Promise<number> {
+  const row = await one<{ n: number | string }>(
+    `SELECT COALESCE(sum(skips), 0)::INT4 AS n FROM couple_prompts
+     WHERE couple_id = $1 AND prompt_date < $2`,
+    [coupleId, date]
+  ).catch(() => undefined); // pre-v28 deploy: no table yet, nobody has skipped
+  return Number(row?.n ?? 0) || 0;
+}
+
+export interface TodaysPrompt {
+  prompt_date: string;
+  text: string;
+  /** How many of the day's skips are spent. */
+  skips: number;
+  skipsLeft: number;
+}
+
+/**
+ * The question THIS couple is being asked today.
+ *
+ * Per couple rather than global (it used to be one row per date for everybody)
+ * because a skip has to move one couple's question without moving anyone
+ * else's. Frozen on first read, exactly like the old global row was, so the
+ * pool growing later cannot re-point a day that has already been answered.
+ */
+export async function todaysPromptFor(coupleId: string): Promise<TodaysPrompt> {
+  const today = new Date().toISOString().slice(0, 10);
+
+  const existing = await one<{ text: string; skips: number | string }>(
+    `SELECT text, skips::INT4 AS skips FROM couple_prompts WHERE couple_id = $1 AND prompt_date = $2`,
+    [coupleId, today]
+  ).catch(() => undefined);
+  if (existing) {
+    const skips = Number(existing.skips) || 0;
+    return { prompt_date: today, text: existing.text, skips, skipsLeft: Math.max(0, MAX_SKIPS_PER_DAY - skips) };
+  }
+
+  const offset = await skipOffsetBefore(coupleId, today);
+  const text = PROMPT_POOL[promptIndexFor(today, offset)];
+  // Still write the global row: it is the default question for the day and the
+  // fallback that keeps pre-v28 history readable.
+  await one(
+    `INSERT INTO daily_prompts (prompt_date, text) VALUES ($1, $2) ON CONFLICT (prompt_date) DO NOTHING`,
+    [today, PROMPT_POOL[promptIndexFor(today)]]
+  ).catch(() => {});
+  await one(
+    `INSERT INTO couple_prompts (couple_id, prompt_date, text) VALUES ($1, $2, $3)
+     ON CONFLICT (couple_id, prompt_date) DO NOTHING`,
+    [coupleId, today, text]
+  ).catch(() => {});
+
+  // Re-read rather than trust the insert: two devices opening at once both try
+  // to seed the row, and whichever landed first is the one that counts.
+  const row = await one<{ text: string; skips: number | string }>(
+    `SELECT text, skips::INT4 AS skips FROM couple_prompts WHERE couple_id = $1 AND prompt_date = $2`,
+    [coupleId, today]
+  ).catch(() => undefined);
+  const skips = Number(row?.skips ?? 0) || 0;
+  return {
+    prompt_date: today,
+    text: row?.text ?? text,
+    skips,
+    skipsLeft: Math.max(0, MAX_SKIPS_PER_DAY - skips),
+  };
+}
+
+/** Kept for callers that only need the shared default (no couple in hand). */
 export async function todaysPrompt(): Promise<{ prompt_date: string; text: string }> {
   const today = new Date().toISOString().slice(0, 10);
   const text = PROMPT_POOL[promptIndexFor(today)];
-  // Upsert so history stays stable even if the pool is reordered later.
   await one(
     `INSERT INTO daily_prompts (prompt_date, text) VALUES ($1, $2) ON CONFLICT (prompt_date) DO NOTHING`,
     [today, text]
@@ -217,6 +294,63 @@ export async function todaysPrompt(): Promise<{ prompt_date: string; text: strin
     [today]
   );
   return row!;
+}
+
+export type SkipResult =
+  | { ok: true; prompt: TodaysPrompt }
+  | { ok: false; reason: 'answered' | 'partner-answered' | 'no-skips-left' };
+
+/**
+ * Deal a different question for today.
+ *
+ * ALLOWED ONLY WHILE THE QUESTION IS STILL UNANSWERED BY EITHER OF YOU, which
+ * is the whole point: once your person has written an answer, that answer
+ * belongs to that question, and swapping it out from under them would leave
+ * their words attached to something they were never asked. Your own answer
+ * locks it for the same reason.
+ *
+ * The guard is one conditional UPDATE rather than a check followed by a write,
+ * so two taps at once (or both partners at once) cannot spend three skips or
+ * slip past an answer that landed a moment ago.
+ */
+export async function skipTodaysPrompt(coupleId: string): Promise<SkipResult> {
+  const today = new Date().toISOString().slice(0, 10);
+  await todaysPromptFor(coupleId); // make sure the row exists to update
+
+  const bumped = await one<{ skips: number | string }>(
+    `UPDATE couple_prompts SET skips = skips + 1
+     WHERE couple_id = $1 AND prompt_date = $2 AND skips < $3
+       AND NOT EXISTS (
+         SELECT 1 FROM daily_prompt_answers
+         WHERE couple_id = $1 AND prompt_date = $2
+       )
+     RETURNING skips::INT4 AS skips`,
+    [coupleId, today, MAX_SKIPS_PER_DAY]
+  );
+
+  if (!bumped) {
+    // Say WHICH wall they hit: "you have used both skips" and "they have
+    // already answered" need different words on screen.
+    const answers = await q<{ user_id: string }>(
+      `SELECT user_id FROM daily_prompt_answers WHERE couple_id = $1 AND prompt_date = $2`,
+      [coupleId, today]
+    );
+    if (answers.length) return { ok: false, reason: 'partner-answered' };
+    return { ok: false, reason: 'no-skips-left' };
+  }
+
+  const skips = Number(bumped.skips) || 0;
+  const offset = (await skipOffsetBefore(coupleId, today)) + skips;
+  const text = PROMPT_POOL[promptIndexFor(today, offset)];
+  await one(`UPDATE couple_prompts SET text = $3 WHERE couple_id = $1 AND prompt_date = $2`, [
+    coupleId,
+    today,
+    text,
+  ]);
+  return {
+    ok: true,
+    prompt: { prompt_date: today, text, skips, skipsLeft: Math.max(0, MAX_SKIPS_PER_DAY - skips) },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -300,7 +434,7 @@ interface Answer {
 }
 
 export async function promptStateFor(coupleId: string, userId: string) {
-  const prompt = await todaysPrompt();
+  const prompt = await todaysPromptFor(coupleId);
   const rows = await q<Answer & { text_ct: Buffer | null }>(
     `SELECT user_id, text, text_ct, created_at FROM daily_prompt_answers
      WHERE couple_id = $1 AND prompt_date = $2`,
@@ -318,6 +452,9 @@ export async function promptStateFor(coupleId: string, userId: string) {
     partnerAnswer: bothAnswered ? theirs!.text : null,
     partnerAnswered: !!theirs,
     bothAnswered,
+    /** A different question is only available while nobody has answered yet. */
+    canSkip: answers.length === 0 && prompt.skipsLeft > 0,
+    skipsLeft: prompt.skipsLeft,
   };
 }
 
@@ -330,10 +467,17 @@ export default route(['GET', 'POST'], async (req, res) => {
     const before = typeof req.query.before === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.before)
       ? req.query.before
       : '9999-12-31';
+    // COALESCE onto the couple's own question first: once skipping exists, the
+    // shared `daily_prompts` row is only the day's DEFAULT, and a couple that
+    // skipped answered something else. Falling back to it keeps every pre-v28
+    // answer (written before couple_prompts existed) resolving as before.
     const rows = await q(
-      `SELECT a.prompt_date::STRING AS prompt_date, p.text AS prompt, a.user_id, a.text, a.text_ct
+      `SELECT a.prompt_date::STRING AS prompt_date,
+              COALESCE(cp.text, p.text) AS prompt, a.user_id, a.text, a.text_ct
        FROM daily_prompt_answers a
        JOIN daily_prompts p ON p.prompt_date = a.prompt_date
+       LEFT JOIN couple_prompts cp
+         ON cp.couple_id = a.couple_id AND cp.prompt_date = a.prompt_date
        WHERE a.couple_id = $1 AND a.prompt_date < $2
          AND (SELECT count(*) FROM daily_prompt_answers b
               WHERE b.couple_id = a.couple_id AND b.prompt_date = a.prompt_date) = 2
@@ -371,9 +515,29 @@ export default route(['GET', 'POST'], async (req, res) => {
     return;
   }
 
+  // POST /api/prompt/skip: deal a different question for today.
+  if ((req.url ?? '').split('?')[0].endsWith('/skip')) {
+    const result = await skipTodaysPrompt(user.couple_id);
+    if (!result.ok) {
+      const message =
+        result.reason === 'no-skips-left'
+          ? 'You have used both of today’s skips'
+          : 'Someone has answered already, so today’s question stays';
+      throw new HttpError(409, message);
+    }
+    // The partner may be looking at the card right now; the question changing
+    // under them without warning would be worse than a refetch.
+    await publish(user.couple_id, 'prompt.skipped', {
+      prompt_date: result.prompt.prompt_date,
+      by: user.id,
+    });
+    res.status(200).json(await promptStateFor(user.couple_id, user.id));
+    return;
+  }
+
   // POST: submit today's answer. One submission per person per day.
   const answerText = requireString(req.body?.text, 'Answer', 2000);
-  const prompt = await todaysPrompt();
+  const prompt = await todaysPromptFor(user.couple_id);
   const existing = await one(
     `SELECT id FROM daily_prompt_answers WHERE couple_id = $1 AND user_id = $2 AND prompt_date = $3`,
     [user.couple_id, user.id, prompt.prompt_date]

@@ -5,7 +5,7 @@ import { Platform } from 'react-native';
  *
  * THE PROBLEM (Apple's, not ours): on iOS the home-screen app gets a completely
  * separate storage jar from the browser. Cookies, localStorage and even the
- * service worker instance are not shared, so someone who installs Ours lands in
+ * service worker instance are not shared, so someone who installs Ribbon lands in
  * the installed app signed out, having just signed up seconds earlier in the
  * browser. There is no supported API that fixes this.
  *

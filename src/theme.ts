@@ -1,4 +1,4 @@
-// Ours design tokens. Direction: aged love letters. Parchment paper, espresso
+// Ribbon design tokens. Direction: aged love letters. Parchment paper, espresso
 // ink, oxblood wax-seal red, ochre gold, a thread of olive. Warm and grown-up,
 // deliberately not the default blush/rose of every AI-generated app.
 //

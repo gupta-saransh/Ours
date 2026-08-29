@@ -18,7 +18,7 @@ export default function Root({ children }: PropsWithChildren) {
           name="viewport"
           content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"
         />
-        <title>Ours</title>
+        <title>Ribbon</title>
 
         {/* Web app manifest (display: standalone lives here). */}
         <link rel="manifest" href="/manifest.json" />
@@ -28,7 +28,7 @@ export default function Root({ children }: PropsWithChildren) {
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-        <meta name="apple-mobile-web-app-title" content="Ours" />
+        <meta name="apple-mobile-web-app-title" content="Ribbon" />
 
         {/* Icons. iOS requires real PNGs, not SVG or emoji. */}
         <link rel="icon" href="/favicon.png" />

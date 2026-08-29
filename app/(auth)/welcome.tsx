@@ -1,8 +1,10 @@
 import React from 'react';
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import Svg, { Circle, Path } from 'react-native-svg';
 import { Lock } from 'lucide-react-native';
 import { Card, PrimaryButton, Screen, SecondaryButton } from '@/components/kit';
+import { RibbonMark, RibbonWordmark } from '@/components/RibbonMark';
 import { colors, font, sp, text } from '@/theme';
 
 const FEATURES = [
@@ -23,7 +25,50 @@ const FEATURES = [
   },
 ];
 
-/** The public landing page: what Ours is, then sign in or start. */
+/**
+ * The tie: two ends drawn into one knot.
+ *
+ * The whole page hangs off the name, so the name is shown rather than
+ * explained. Two dots at the outer edges (the two people), one band running
+ * between them, and a gold knot where they meet. The through-line is
+ * deliberately ONE continuous path from end to end: a ribbon drawn as two
+ * halves that merely touch would say the opposite of what the app is for.
+ */
+function RibbonTie() {
+  return (
+    <View style={styles.tieWrap} pointerEvents="none">
+      <Svg width="100%" height={110} viewBox="0 0 400 100" fill="none" preserveAspectRatio="xMidYMid meet">
+        {/* the single band, end to end, dipping through the knot */}
+        <Path
+          d="M18 50 C 70 50, 96 20, 130 32 C 168 45, 176 50, 200 50 C 224 50, 232 45, 270 32 C 304 20, 330 50, 382 50"
+          stroke={colors.surfaceSealed}
+          strokeWidth={3}
+          strokeLinecap="round"
+        />
+        {/* the two loops of the bow, folded back under the knot */}
+        <Path
+          d="M130 32 C 96 44, 80 64, 110 76 C 140 88, 178 62, 200 50"
+          stroke={colors.surfaceSealed}
+          strokeWidth={3}
+          strokeLinecap="round"
+          opacity={0.5}
+        />
+        <Path
+          d="M270 32 C 304 44, 320 64, 290 76 C 260 88, 222 62, 200 50"
+          stroke={colors.surfaceSealed}
+          strokeWidth={3}
+          strokeLinecap="round"
+          opacity={0.5}
+        />
+        <Circle cx={18} cy={50} r={7} fill={colors.surfaceSealed} />
+        <Circle cx={382} cy={50} r={7} fill={colors.surfaceSealed} />
+        <Circle cx={200} cy={50} r={9} fill={colors.accent} />
+      </Svg>
+    </View>
+  );
+}
+
+/** The public landing page: what Ribbon is, then sign in or start. */
 export default function Welcome() {
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -33,17 +78,18 @@ export default function Welcome() {
     <Screen>
       <ScrollView contentContainerStyle={styles.body}>
         <View style={styles.nav}>
-          <Text style={styles.wordmark}>Ours ♥</Text>
+          <RibbonWordmark size={24} />
           <SecondaryButton title="Sign in" onPress={() => router.push('/sign-in')} style={styles.navButton} />
         </View>
 
         <View style={styles.hero}>
+          <RibbonMark size={wide ? 84 : 68} />
           <Text style={styles.heroKicker}>For you and your favorite person</Text>
           <Text style={[styles.heroTitle, wide && { fontSize: 58, lineHeight: 64 }]}>
-            The quiet little{'\n'}corner of the internet{'\n'}that is only yours
+            Two ends,{'\n'}one ribbon
           </Text>
           <Text style={styles.heroLine}>
-            Ours is a private space for you and your person. No feed, no followers, no audience.
+            Ribbon is a private space for you and your person. No feed, no followers, no audience.
             Just your memories, your notes, your days counted.
           </Text>
           <View style={[styles.heroActions, wide && { flexDirection: 'row', gap: sp.md }]}>
@@ -58,6 +104,11 @@ export default function Welcome() {
           </View>
         </View>
 
+        <RibbonTie />
+        <Text style={styles.tieCaption}>
+          One ribbon, tied in the middle. Everything you keep lives on it.
+        </Text>
+
         <View style={[styles.features, wide && styles.featuresWide]}>
           {FEATURES.map((f) => (
             <Card key={f.title} style={wide ? { flex: 1 } : undefined}>
@@ -71,12 +122,12 @@ export default function Welcome() {
         <View style={styles.closing}>
           <Text style={styles.closingLine}>
             You do not need a partner to begin. Start alone, add your memories, and share your invite
-            code whenever you are ready. Everything you keep comes with you.
+            code whenever you are ready. The other end of the ribbon can be picked up any time.
           </Text>
           <PrimaryButton title="Create your account" onPress={() => router.push('/sign-up')} style={{ alignSelf: 'center', minWidth: 260 }} />
         </View>
 
-        <Text style={styles.footer}>Ours · a little home for the two of you ♥</Text>
+        <Text style={styles.footer}>Ribbon · theribbonapp.com</Text>
       </ScrollView>
     </Screen>
   );
@@ -96,14 +147,15 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: sp.base,
   },
-  wordmark: { fontFamily: font.display, fontSize: 26, color: colors.ink },
   navButton: { height: 40, paddingHorizontal: sp.lg },
   hero: {
     alignItems: 'center',
-    paddingVertical: sp.huge,
+    paddingTop: sp.xxl,
+    paddingBottom: sp.huge,
   },
   heroKicker: {
     ...text.section,
+    marginTop: sp.lg,
     marginBottom: sp.base,
   },
   heroTitle: {
@@ -136,6 +188,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: sp.sm,
     marginTop: sp.lg,
+  },
+  tieWrap: { width: '100%', alignItems: 'center', maxWidth: 620, alignSelf: 'center' },
+  tieCaption: {
+    ...text.bodySerif,
+    fontStyle: 'italic',
+    color: colors.inkMuted,
+    textAlign: 'center',
+    marginTop: sp.md,
   },
   features: { gap: sp.lg, paddingVertical: sp.xl },
   featuresWide: { flexDirection: 'row', gap: sp.lg },

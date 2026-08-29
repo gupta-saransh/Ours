@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { usePathname, useRouter } from 'expo-router';
 import { BellButton, NudgeButton, SettingsButton, ThumbKissButton } from './HeaderActions';
+import { RibbonWordmark } from './RibbonMark';
 import { colors, font, sp, text } from '@/theme';
 
 // Mirrors the bottom tab bar exactly: To-dos, Dates and Wishes are pills
@@ -22,7 +23,7 @@ export function TopNav() {
     <View style={styles.bar}>
       <View style={styles.inner}>
         <Pressable onPress={() => router.push('/')}>
-          <Text style={styles.wordmark}>Ours ♥</Text>
+          <RibbonWordmark size={22} />
         </Pressable>
         <View style={styles.links}>
           {LINKS.map((link) => {

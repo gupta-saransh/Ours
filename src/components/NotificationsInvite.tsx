@@ -158,8 +158,8 @@ export function NotificationsInvite() {
   const copy =
     variant === 'install'
       ? {
-          title: 'Add Ours to your home screen',
-          body: `iPhone only lets apps on your home screen send notifications. Tap the share button, choose Add to Home Screen, then open Ours from there and we will ask again.`,
+          title: 'Add Ribbon to your home screen',
+          body: `iPhone only lets apps on your home screen send notifications. Tap the share button, choose Add to Home Screen, then open Ribbon from there and we will ask again.`,
           cta: null,
         }
       : variant === 'paired'

@@ -137,11 +137,11 @@ export default function Settings() {
           </Card>
         </Section>
 
-        <Section label="Share Ours">
+        <Section label="Share Ribbon">
           <Card>
             <ListRow
               leading={<Share2 size={18} color={colors.inkMuted} strokeWidth={1.75} />}
-              title="Share Ours"
+              title="Share Ribbon"
               caption="Send a friend your invite link"
               trailing={chevron}
               onPress={() => router.push('/settings/share')}
@@ -177,7 +177,7 @@ export default function Settings() {
           )}
         </Section>
 
-        <Text style={styles.footer}>Ours · a little home for the two of you ♥</Text>
+        <Text style={styles.footer}>Ribbon · theribbonapp.com</Text>
       </ScrollView>
 
       <Sheet visible={showPwSheet} onClose={() => setShowPwSheet(false)} title="Change password">

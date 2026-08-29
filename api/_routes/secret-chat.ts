@@ -475,7 +475,7 @@ export default route(['GET', 'POST', 'DELETE'], async (req, res) => {
         }
         // No name, no kind, no preview. The normal thread's push says who sent
         // what; this one must survive being read over someone's shoulder.
-        await sendPush(o.id, { title: 'Ours', body: 'You have a new message', url: '/chat' }, 'chat');
+        await sendPush(o.id, { title: 'Ribbon', body: 'You have a new message', url: '/chat' }, 'chat');
       }
     } catch (err) {
       log('error', 'secret.push_failed', { couple_id: cid, ...errorFields(err) });

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * Guards the shared "Ours" list behaviour: completing an item stamps its
+ * Guards the shared "Ribbon" list behaviour: completing an item stamps its
  * completed_at (so it stays on the list, dated), un-completing clears it, and a
  * bad category is rejected.
  */

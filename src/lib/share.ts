@@ -23,7 +23,7 @@ export async function shareOrCopy(message: string, url: string): Promise<ShareOu
       try {
         // `text` and `url` together: iOS shows the message and attaches the
         // link, Android apps generally concatenate them.
-        await nav.share({ title: 'Ours', text: message, url });
+        await nav.share({ title: 'Ribbon', text: message, url });
         return 'shared';
       } catch (err) {
         // AbortError means they closed the sheet on purpose; anything else and
@@ -70,6 +70,6 @@ export function inviteLink(code: string): string {
 
 export function inviteMessage(fromName?: string | null): string {
   return fromName
-    ? `${fromName} started a little space for the two of you on Ours. Come be the other half ♥`
-    : 'Come be the other half of our little space on Ours ♥';
+    ? `${fromName} started a little space for the two of you on Ribbon. Come be the other half ♥`
+    : 'Come be the other half of our little space on Ribbon ♥';
 }

@@ -20,7 +20,7 @@ import { formatDay } from '@/lib/format';
  * day's prompt, and one missed day per Monday-to-Sunday week is forgiven.
  *
  * That weekly grace is the whole safety net, and it is free and automatic.
- * There is no currency and nothing to buy here, by design: Ours has no billing.
+ * There is no currency and nothing to buy here, by design: Ribbon has no billing.
  */
 
 interface StreakState {

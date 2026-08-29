@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
-import { ChevronDown, Clapperboard, Flame, Lock } from 'lucide-react-native';
+import { ChevronDown, Clapperboard, Flame, Lock, Shuffle } from 'lucide-react-native';
 import * as Clipboard from 'expo-clipboard';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -49,11 +49,14 @@ interface StreakState {
 }
 
 interface PromptState {
-  prompt: { prompt_date: string; text: string };
+  prompt: { prompt_date: string; text: string; skips?: number; skipsLeft?: number };
   myAnswer: string | null;
   partnerAnswer: string | null;
   partnerAnswered: boolean;
   bothAnswered: boolean;
+  /** False once either of you has answered: the question is theirs by then. */
+  canSkip?: boolean;
+  skipsLeft?: number;
   streak?: StreakState;
 }
 
@@ -188,6 +191,7 @@ export default function Home() {
   const [refreshing, setRefreshing] = useState(false);
   const [copied, setCopied] = useState(false);
   const [answerOpen, setAnswerOpen] = useState(false);
+  const [skipping, setSkipping] = useState(false);
   const [storyOpen, setStoryOpen] = useState(false);
   const [levelsOpen, setLevelsOpen] = useState(false);
   const [levelReveal, setLevelReveal] = useState<StoryState | null>(null);
@@ -243,7 +247,32 @@ export default function Home() {
   }, [load]);
 
   useCoupleEvent('partner.joined', () => load().catch(() => {}));
+  /**
+   * Ask for a different question today. The server owns the rules (twice a day,
+   * and only while neither of you has answered), so a 409 here is a real
+   * answer, not a failure: show what it says rather than a generic error.
+   */
+  const skipPrompt = useCallback(async () => {
+    if (skipping) return;
+    setSkipping(true);
+    tapHaptic();
+    try {
+      const state = await api<PromptState>('/api/prompt/skip', { method: 'POST' });
+      setData((d) => (d ? { ...d, prompt: state } : d));
+    } catch (err) {
+      toast.show(err instanceof Error ? err.message : 'Could not do that. Try again.');
+      load().catch(() => {});
+    } finally {
+      setSkipping(false);
+    }
+  }, [skipping, toast, load]);
+
   useCoupleEvent('prompt.answered', () => load().catch(() => {}));
+  // Your person swapped the question. Pull it in rather than leave them looking
+  // at one that no longer exists.
+  useCoupleEvent('prompt.skipped', (d: { by?: string }) => {
+    if (d?.by !== user?.id) load().catch(() => {});
+  });
   useCoupleEvent('prompt.revealed', () => {
     load()
       .then((home) => celebrateStreak(home.streak, home.prompt.prompt.prompt_date))
@@ -388,7 +417,7 @@ export default function Home() {
             <Section label="Just you here so far">
               <Card>
                 <Text style={[text.bodySerif, { marginBottom: sp.base }]}>
-                  Ours is better with your person in it. Share your code and everything you have added comes with you.
+                  Ribbon is better with your person in it. Share your code and everything you have added comes with you.
                 </Text>
                 <AppPressable onPress={copyCode} style={styles.codeChip}>
                   <Text style={styles.codeText}>{data.couple.invite_code}</Text>
@@ -416,6 +445,18 @@ export default function Home() {
                   </Text>
                 )}
                 <PrimaryButton inverted title="Answer" onPress={() => setAnswerOpen(true)} />
+                {/* Skipping is offered only while the question is still nobody's:
+                    once either of you answers, their words belong to it. */}
+                {data.prompt.canSkip && (
+                  <Pressable onPress={skipPrompt} disabled={skipping} hitSlop={8} style={styles.skipRow}>
+                    <Shuffle size={13} color={colors.onSealed} strokeWidth={1.75} />
+                    <Text style={styles.skipText}>
+                      {skipping
+                        ? 'Finding another…'
+                        : `Ask us something else (${data.prompt.skipsLeft} left today)`}
+                    </Text>
+                  </Pressable>
+                )}
                 {data.streak?.atRisk && data.streak.current >= 1 && (
                   <Text style={[text.caption, { color: colors.onSealed, textAlign: 'center', marginTop: sp.md }]}>
                     Answer today to keep your {data.streak.current} day streak going.
@@ -1444,6 +1485,15 @@ const styles = StyleSheet.create({
     borderColor: colors.hairline,
     backgroundColor: colors.surfaceRaised,
   },
+  skipRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: sp.xs,
+    marginTop: sp.md,
+    opacity: 0.85,
+  },
+  skipText: { ...text.caption, color: colors.onSealed },
   promptQuestion: {
     ...text.bodySerif,
     fontSize: 22,

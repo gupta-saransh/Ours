@@ -54,8 +54,8 @@ export default route(['POST'], async (req, res) => {
       if (emailConfigured()) {
         await sendEmail(
           email,
-          'Your Ours reset code',
-          `Here is your code to reset the Ours password for ${email}:\n\n${code}\n\n` +
+          'Your Ribbon reset code',
+          `Here is your code to reset the Ribbon password for ${email}:\n\n${code}\n\n` +
             `It expires in 10 minutes. If you did not ask to reset your password, ` +
             `you can safely ignore this email and nothing will change.\n\nWith warmth,\nOurs`,
           'password-reset'

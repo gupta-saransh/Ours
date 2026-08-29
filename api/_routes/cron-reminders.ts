@@ -41,7 +41,7 @@ import { route, HttpError } from '../_lib/respond';
  *                This kind ALSO fires the two couple-level reminders (v22, pure
  *                math in api/_lib/couple-milestones.ts): the monthly anniversary
  *                ("N months together today", off the earliest anniversary
- *                milestone) and the 50-day app tenure ("50 days with Ours", off
+ *                milestone) and the 50-day app tenure ("50 days with Ribbon", off
  *                couples.created_at). Unlike the countdown push, these two write
  *                a bell row too (via notifyCouple), deduped by a stamp on the
  *                couple so a re-run never double-sends.
@@ -172,7 +172,7 @@ export default route(['POST', 'GET'], async (req, res) => {
       const result = await sendPush(
         u.id,
         {
-          title: 'Ours',
+          title: 'Ribbon',
           body: 'Pssst...don’t forget to log a cute memory or a little note for your favourite person!♥',
           url: '/timeline',
         },
@@ -237,7 +237,7 @@ export default route(['POST', 'GET'], async (req, res) => {
       const result = await sendPush(
         u.id,
         {
-          title: 'Ours',
+          title: 'Ribbon',
           body: 'A fresh question is waiting for you both. Answer yours to see theirs. ♥',
           url: '/prompts',
         },
@@ -324,7 +324,7 @@ export default route(['POST', 'GET'], async (req, res) => {
       const result = await sendPush(
         u.id,
         {
-          title: 'Ours',
+          title: 'Ribbon',
           body: 'This or That is waiting. Two taps, then see how well you know each other. ♥',
           url: '/',
         },
@@ -402,7 +402,7 @@ export default route(['POST', 'GET'], async (req, res) => {
       );
       recipients += partners.length;
       for (const p of partners) {
-        const out = await sendPush(p.id, { title: 'Ours', body: decision.body, url: '/dates' }, 'cron:dates');
+        const out = await sendPush(p.id, { title: 'Ribbon', body: decision.body, url: '/dates' }, 'cron:dates');
         if (out.delivered) sent += 1;
         else failed.push(out.reason);
       }
@@ -457,7 +457,7 @@ export default route(['POST', 'GET'], async (req, res) => {
       );
       recipients += partners.length;
       for (const p of partners) {
-        const out = await sendPush(p.id, { title: 'Ours', body, url: '/milestones' }, 'cron:milestone');
+        const out = await sendPush(p.id, { title: 'Ribbon', body, url: '/milestones' }, 'cron:milestone');
         if (out.delivered) sent += 1;
         else failed.push(out.reason);
       }
@@ -490,7 +490,7 @@ export default route(['POST', 'GET'], async (req, res) => {
           coupleMonthly += 1;
         }
         if (d.tenure !== null) {
-          await notifyCouple(d.couple_id, 'milestone', `${d.tenure} days with Ours. Thank you for making a little home here ♥`);
+          await notifyCouple(d.couple_id, 'milestone', `${d.tenure} days with Ribbon. Thank you for making a little home here ♥`);
           await one('UPDATE couples SET last_fifty_day_notified = $2 WHERE id = $1 RETURNING id', [d.couple_id, d.tenure]);
           coupleTenure += 1;
         }
