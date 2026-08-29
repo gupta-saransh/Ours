@@ -11,22 +11,25 @@ import { errorFields, log } from './log';
  * one call elsewhere.
  *
  * SENDING DOMAIN: Resend refuses to send from a domain you have not verified.
- * Until a real domain is verified (an SPF/DKIM DNS step, done outside the code),
- * RESEND_FROM defaults to Resend's shared `info@theribbonapp.com` sender, which
- * only delivers to the address on your own Resend account. Verifying a domain
- * and setting RESEND_FROM to e.g. "Ribbon <no-reply@yourdomain>" is the only
- * change needed to reach real users, no code edit.
+ * DEFAULT_FROM is now an address on the app's own verified domain, so real
+ * users receive mail from Ribbon rather than a sandbox sender. RESEND_FROM
+ * still overrides it if you ever need a different address.
  *
- * RECEIVING ADDRESS: the same sandbox restriction applies in reverse, Resend
- * will only actually DELIVER to the email on your own Resend account until that
- * domain is verified. RESEND_TEST_RECIPIENT, if set, redirects every send there
- * regardless of the caller's `to` (so testing against any signed-up account still
- * lands somewhere you can read it); unset it once a domain is verified.
+ * RECEIVING ADDRESS: RESEND_TEST_RECIPIENT, if set, redirects EVERY send to
+ * that one address regardless of the caller's `to`. It exists because Resend's
+ * sandbox sender only delivers to the address on your own Resend account, so
+ * testing against any signed-up account still lands somewhere you can read it.
+ *
+ * IT MUST BE UNSET ONCE A DOMAIN IS VERIFIED, and unsetting it is a Vercel env
+ * change, not a code change: verifying the domain does NOT switch it off, so
+ * while it lingers every reset code keeps arriving in your own inbox and no
+ * real user ever gets theirs. Every send logs `redirected` so this is visible
+ * in the logs rather than something you have to remember.
  */
 
 const RESEND_ENDPOINT = 'https://api.resend.com/emails';
 
-/** The default test sender that works with no verified domain (self only). */
+/** Sender on the app's own verified domain. Override with RESEND_FROM. */
 const DEFAULT_FROM = 'Ribbon <info@theribbonapp.com>';
 
 export type EmailReason =
