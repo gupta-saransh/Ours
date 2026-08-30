@@ -1,4 +1,4 @@
-# Ours ♥
+# Ribbon ♥
 
 A private, just-for-two relationship app. One Expo codebase for iOS, Android, and web; Vercel serverless API; CockroachDB for persistence; Ably for realtime.
 

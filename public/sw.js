@@ -1,4 +1,4 @@
-/* Ours service worker.
+/* Ribbon service worker.
  * Lives at the site root so its scope covers the whole app. Handles Web Push
  * delivery (background + closed app) and taps that deep-link to a screen.
  * Registered from src/lib/push-web.ts on web only. */
@@ -17,9 +17,9 @@ self.addEventListener('push', (event) => {
   try {
     payload = event.data ? event.data.json() : {};
   } catch (e) {
-    payload = { title: 'Ours', body: event.data ? event.data.text() : '' };
+    payload = { title: 'Ribbon', body: event.data ? event.data.text() : '' };
   }
-  const title = payload.title || 'Ours';
+  const title = payload.title || 'Ribbon';
   const options = {
     body: payload.body || '',
     icon: '/icons/icon-192.png',

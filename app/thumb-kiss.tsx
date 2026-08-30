@@ -5,6 +5,7 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useChatPresence, useCoupleEvent, usePartnerPresence } from '@/lib/realtime';
 import { useToast } from '@/lib/toast';
+import { matchHaptic } from '@/lib/haptics';
 import { AppPressable, Empty, Screen, SecondaryButton, SubScreenHeader } from '@/components/kit';
 import { Burst } from '@/components/HeartsRain';
 import { colors, sp, text } from '@/theme';
@@ -89,6 +90,7 @@ export default function ThumbKissScreen() {
       matchedRef.current = true;
       setMatchInfo({ count: null });
       setBurst((b) => ({ n: (b?.n ?? 0) + 1 }));
+      matchHaptic();
       if (isReporter) {
         api<{ count: number }>('/api/thumb-kiss', { method: 'POST' })
           .then((data) => setMatchInfo((m) => (m ? { ...m, count: data.count } : m)))

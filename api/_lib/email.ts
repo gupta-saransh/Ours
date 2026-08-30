@@ -73,6 +73,10 @@ export async function sendEmail(
       // Never the recipient address or the body: the address identifies a
       // person and the body can carry a code. The domain is enough to trace.
       to_domain: to.split('@')[1],
+      // A boolean, never the override address: this is the one field that
+      // answers "why did my code land in someone else's inbox" without
+      // anyone having to remember RESEND_TEST_RECIPIENT is still set.
+      redirected: toAddress(to) !== to,
       ...extra,
     });
     return result;
