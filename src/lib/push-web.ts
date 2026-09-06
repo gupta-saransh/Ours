@@ -191,6 +191,37 @@ export async function enableWebPush(): Promise<boolean> {
   return true;
 }
 
+/**
+ * Hand this device's push subscription back, on the way out of an account.
+ *
+ * A subscription belongs to the DEVICE, not the account: one phone holds one
+ * subscription for this origin no matter who is signed in. Leaving it on the
+ * outgoing account's row is what let a phone keep receiving the previous
+ * account's notifications after someone signed out and signed in as somebody
+ * else. Called from signOut() BEFORE the session token is cleared, since the
+ * server call needs it.
+ *
+ * Best effort in both halves, and it never throws: the server-side claim in
+ * `registerPushToken` is the layer that guarantees correctness. Unsubscribing
+ * locally as well is what makes an OFFLINE sign-out heal too, because the dead
+ * endpoint then 410s on the next send and `sendPush` already clears the row it
+ * came from.
+ */
+export async function releaseWebPushForSignOut(): Promise<void> {
+  await api('/api/auth/profile', { method: 'PATCH', body: { pushToken: null } }).catch(() => {});
+  if (Platform.OS === 'web') {
+    try {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      const sub = await reg?.pushManager.getSubscription();
+      if (sub) await sub.unsubscribe().catch(() => {});
+    } catch {
+      // No service worker (private mode, unsupported browser). The server-side
+      // clear above is the half that actually stops the notifications.
+    }
+  }
+  logEvent('push.released_on_signout');
+}
+
 /** Unsubscribe and clear the token server-side so pushes stop. */
 export async function disableWebPush(): Promise<void> {
   if (Platform.OS !== 'web') return;

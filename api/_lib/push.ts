@@ -58,9 +58,64 @@ export function webPushConfigured(): boolean {
   return ensureVapid();
 }
 
-/** Store (or clear, with null) a user's push token / Web Push subscription. */
+/**
+ * The part of a stored token that identifies the DEVICE.
+ *
+ * For Web Push that is the endpoint URL, not the whole stored string: the JSON
+ * around it (key order, whether `expirationTime` is present) can differ between
+ * clients while still naming the same phone. For a native token the token is
+ * the identity. Null when there is nothing usable to match on.
+ */
+function deviceIdentity(token: string): string | null {
+  const trimmed = token.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('{')) {
+    try {
+      const endpoint = JSON.parse(trimmed)?.endpoint;
+      return typeof endpoint === 'string' && endpoint.length > 0 ? endpoint : null;
+    } catch {
+      return null;
+    }
+  }
+  return trimmed;
+}
+
+/**
+ * Store (or clear, with null) a user's push token / Web Push subscription.
+ *
+ * **A subscription identifies a DEVICE, never an account**, and storing one
+ * therefore CLAIMS that device away from whoever held it before. A phone holds
+ * exactly one subscription for this origin, whoever happens to be signed in, so
+ * without the claim below, signing out of one account and into another on the
+ * same phone left the identical endpoint on BOTH rows: the first account's
+ * notifications kept arriving on a device now signed in as somebody else. That
+ * is a real report, and it is a content leak rather than a cosmetic one, since
+ * the push body names the other couple's partner.
+ *
+ * Sign-out releases the subscription explicitly (`releaseWebPushForSignOut`),
+ * but this is the layer that must not be skippable: a sign-out that never ran
+ * (app killed, storage cleared, iOS handing the home-screen app its own storage
+ * jar) still heals here, because the new account re-POSTs the same subscription
+ * on its first app open.
+ */
 export async function registerPushToken(userId: string, token: string | null): Promise<void> {
   await q('UPDATE users SET push_token = $2 WHERE id = $1', [userId, token]);
+
+  const identity = token ? deviceIdentity(token) : null;
+  if (identity) {
+    // strpos, not LIKE: an endpoint is base64url and carries `_`, which LIKE
+    // would read as a single-character wildcard.
+    const released = await q<{ id: string }>(
+      `UPDATE users SET push_token = NULL
+       WHERE id != $1 AND push_token IS NOT NULL AND strpos(push_token, $2) > 0
+       RETURNING id`,
+      [userId, identity]
+    );
+    if (released.length > 0) {
+      log('info', 'push.device_reclaimed', { user_id: userId, released_from: released.length });
+    }
+  }
+
   let host: string | undefined;
   try {
     host = token ? endpointHost(JSON.parse(token)?.endpoint) : undefined;

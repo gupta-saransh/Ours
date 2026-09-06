@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { api, setAuthToken } from './api';
 import { loadToken, saveToken } from './storage';
 import { claimSession, clearStashedSession, stashSession } from './handoff';
+import { releaseWebPushForSignOut } from './push-web';
 import { logEvent } from './log';
 import { isThemePresetId, persistThemePreset, themePreset } from '@/theme';
 
@@ -199,6 +200,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await refresh().catch(() => {});
       },
       async signOut() {
+        // FIRST, while this session's token is still valid: give the device's
+        // push subscription back. It belongs to the phone, not the account, so
+        // leaving it behind is what let the next person to sign in here keep
+        // receiving the previous account's notifications. Never throws, so it
+        // cannot strand somebody in a half-signed-out state.
+        await releaseWebPushForSignOut();
         await clearSession();
       },
       async deleteAccount() {
