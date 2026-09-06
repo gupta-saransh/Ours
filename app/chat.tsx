@@ -64,7 +64,7 @@ import { ReactionPicker } from '@/components/ReactionPicker';
 import { applyReaction, groupReactions, nextReactionAction, QUICK_REACTIONS, type ReactionRow } from '@/lib/chatReactions';
 import { BUBBLE_TEXT_WRAP, bubbleImageSize, bubbleMaxWidth, bubbleQuoteWidth, bubbleVoiceWidth } from '@/lib/bubbleLayout';
 import { colors, font, radius, sp, text } from '@/theme';
-import { formatChatDay, formatTime, sameLocalDay } from '@/lib/format';
+import { formatChatDay, formatTime, parseTimestamp, sameLocalDay } from '@/lib/format';
 import { formatClipDuration, WAVEFORM_BARS } from '@/lib/audioWaveform';
 import { useVoiceRecorder } from '@/lib/useVoiceRecorder';
 
@@ -682,7 +682,9 @@ export default function Chat() {
   // The newest of my messages that the partner has seen gets a "Seen" receipt.
   const newestMine = msgs.find((m) => m.sender_id === user?.id && !m.pending);
   const seenReceiptId =
-    newestMine && partnerSeen && new Date(partnerSeen) >= new Date(newestMine.created_at) ? newestMine.id : null;
+    newestMine && partnerSeen && parseTimestamp(partnerSeen) >= parseTimestamp(newestMine.created_at)
+      ? newestMine.id
+      : null;
 
   return (
     <SafeAreaView style={[styles.screen, secretShown && styles.screenSecret]} edges={['top', 'bottom']}>

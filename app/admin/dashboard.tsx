@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native';
 import { AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, LockKeyhole, RefreshCw } from 'lucide-react-native';
 import { apiUrl } from '@/lib/api';
+import { parseTimestamp } from '@/lib/format';
 import { BarList, Legend, Sparkline, StackStrip, TrendChart, seriesColor } from '@/components/charts';
 import { FormError, PrimaryButton, Screen, TextField } from '@/components/kit';
 import { colors, radius, sp, text } from '@/theme';
@@ -146,7 +147,9 @@ async function adminFetch<T>(
 /** "3d ago" / "just now": a leaderboard needs recency at a glance. */
 function ago(iso: string | null): string {
   if (!iso) return 'never';
-  const then = new Date(iso).getTime();
+  // `max(created_at)::STRING`, so it needs the tolerant parser: raw, Hermes
+  // reads every row as Invalid Date and this whole column says "never".
+  const then = parseTimestamp(iso).getTime();
   if (!Number.isFinite(then)) return 'never';
   const mins = Math.floor((Date.now() - then) / 60_000);
   if (mins < 2) return 'just now';

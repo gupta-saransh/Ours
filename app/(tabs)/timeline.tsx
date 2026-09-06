@@ -54,7 +54,7 @@ import { EmojiPicker } from '@/components/EmojiPicker';
 import { LockBadge } from '@/components/LockBadge';
 import { MemoryComments } from '@/components/MemoryComments';
 import { colors, radius, sp, text } from '@/theme';
-import { formatDay } from '@/lib/format';
+import { formatDay, parseTimestamp } from '@/lib/format';
 import { useComposeParam } from '@/lib/useComposeParam';
 import { momentTarget } from '@/lib/momentTarget';
 
@@ -134,7 +134,9 @@ const SPARKS = [
 ];
 
 function relativeTime(iso: string): string {
-  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  const then = parseTimestamp(iso).getTime();
+  if (!Number.isFinite(then)) return '';
+  const mins = Math.max(0, Math.round((Date.now() - then) / 60000));
   if (mins < 1) return 'just now';
   if (mins < 60) return `${mins}m ago`;
   const hrs = Math.round(mins / 60);

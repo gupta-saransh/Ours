@@ -1,4 +1,5 @@
 import { ApiError, api } from './api';
+import { parseTimestamp } from './format';
 
 /**
  * Secret chat, client side: the unlock grant and the countdown maths.
@@ -100,7 +101,10 @@ export async function secretApi<T = any>(
 
 export function remainingMs(expiresAt: string | null | undefined, now: number = Date.now()): number | null {
   if (!expiresAt) return null; // kept, or the timer was off
-  const at = new Date(expiresAt).getTime();
+  // parseTimestamp, not new Date: expires_at arrives as `expires_at::STRING`,
+  // which Hermes cannot parse. Left raw, every secret countdown on Android read
+  // as "no timer" via the guard below, which is the opposite of the truth.
+  const at = parseTimestamp(expiresAt).getTime();
   if (!Number.isFinite(at)) return null;
   return Math.max(0, at - now);
 }

@@ -8,7 +8,7 @@ import { useNotifications, type Notification } from '@/lib/notifications';
 import { useAuth } from '@/lib/auth';
 import { PressableCard, Empty, ErrorState, Screen, Skeleton } from '@/components/kit';
 import { colors, sp, text } from '@/theme';
-import { formatDay, formatTime } from '@/lib/format';
+import { formatDay, formatTime, parseTimestamp } from '@/lib/format';
 
 const KIND_ICON: Record<string, React.ComponentType<{ size?: number; color?: string; strokeWidth?: number }>> = {
   nudge: Heart,
@@ -111,7 +111,7 @@ export default function Notifications() {
           <Empty line="All quiet for now. What your person does will gather here." />
         }
         renderItem={({ item }) => {
-          const fresh = new Date(item.created_at) > new Date(seenAt);
+          const fresh = parseTimestamp(item.created_at) > parseTimestamp(seenAt);
           const Icon = KIND_ICON[item.kind] ?? Bell;
           const target = KIND_ROUTE[item.kind] ?? '/';
           return (

@@ -38,7 +38,7 @@ import { Sheet } from '@/components/Sheet';
 import { Avatar } from '@/components/Avatar';
 import { BellButton, NudgeButton, SettingsButton, ThumbKissButton } from '@/components/HeaderActions';
 import { colors, font, radius, sp, text } from '@/theme';
-import { countdownTo, daysSince, formatDay, nextOccurrence } from '@/lib/format';
+import { countdownTo, daysSince, formatDay, nextOccurrence, parseTimestamp } from '@/lib/format';
 
 interface StreakState {
   current: number;
@@ -831,8 +831,8 @@ export default function Home() {
 
 /** "in 5 hours" / "in a few minutes", for when the day's second question opens. */
 function opensIn(iso: string): string {
-  const mins = Math.round((new Date(iso).getTime() - Date.now()) / 60000);
-  if (mins <= 1) return 'any moment now';
+  const mins = Math.round((parseTimestamp(iso).getTime() - Date.now()) / 60000);
+  if (!Number.isFinite(mins) || mins <= 1) return 'any moment now';
   if (mins < 60) return `in ${mins} minutes`;
   const hours = Math.round(mins / 60);
   return hours === 1 ? 'in an hour' : `in ${hours} hours`;

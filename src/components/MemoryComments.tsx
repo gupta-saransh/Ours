@@ -4,6 +4,7 @@ import { Pencil, Send, Trash2 } from 'lucide-react-native';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useCoupleEvent } from '@/lib/realtime';
+import { parseTimestamp } from '@/lib/format';
 import { successHaptic } from '@/lib/haptics';
 import { Avatar } from '@/components/Avatar';
 import { colors, radius, sp, text } from '@/theme';
@@ -39,7 +40,8 @@ const LIGHT = {
 };
 
 function relativeTime(iso: string): string {
-  const then = new Date(iso).getTime();
+  const then = parseTimestamp(iso).getTime();
+  if (!Number.isFinite(then)) return '';
   const mins = Math.max(0, Math.round((Date.now() - then) / 60000));
   if (mins < 1) return 'just now';
   if (mins < 60) return `${mins}m ago`;
@@ -47,7 +49,7 @@ function relativeTime(iso: string): string {
   if (hrs < 24) return `${hrs}h ago`;
   const days = Math.round(hrs / 24);
   if (days < 7) return `${days}d ago`;
-  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return parseTimestamp(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 /**
