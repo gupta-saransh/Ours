@@ -30,6 +30,21 @@ export function signToken(userId: string): string {
   return jwt.sign({}, secret(), { subject: userId, expiresIn: '30d' });
 }
 
+/**
+ * A session token plus the `iat` it was actually minted with.
+ *
+ * Sign-in stamps `sessions_valid_from` to THIS number rather than to the
+ * database's `now()`, which matters more than it looks: the two clocks are
+ * different machines, and a database a second ahead would stamp a cutoff later
+ * than the token's own iat, revoke the token the very same request just handed
+ * out, and lock the account into a sign-in loop it could never escape.
+ */
+export function signSession(userId: string): { token: string; issuedAt: number } {
+  const token = signToken(userId);
+  const decoded = jwt.decode(token) as { iat?: number } | null;
+  return { token, issuedAt: decoded?.iat ?? Math.floor(Date.now() / 1000) };
+}
+
 export interface SessionUser {
   id: string;
   email: string;
@@ -55,17 +70,28 @@ export async function requireUser(req: VercelRequest): Promise<SessionUser> {
     throw new HttpError(401, 'Session expired — please sign in again');
   }
 
-  // Load `password_changed_at` alongside the row so a password change can revoke
-  // still-valid 30-day tokens (stateless JWTs have no other kill switch). Guarded
-  // for a pre-v22 deploy where the column does not exist yet.
-  let user: (SessionUser & { password_changed_at?: string | null }) | undefined;
+  // Load the two revocation stamps alongside the row. Stateless 30-day JWTs
+  // have no other kill switch: `password_changed_at` (v22) ends every session
+  // on a password change, `sessions_valid_from` (v29) ends every OTHER session
+  // when someone signs in, which is what makes this one device at a time.
+  // Each fallback is guarded so a deploy landing before its migration keeps
+  // working rather than 401ing everybody on a missing column.
+  type Stamps = { password_changed_at?: string | null; sessions_valid_from?: string | null };
+  let user: (SessionUser & Stamps) | undefined;
   try {
-    user = await one<SessionUser & { password_changed_at: string | null }>(
-      `SELECT ${USER_COLUMNS}, password_changed_at FROM users WHERE id = $1`,
+    user = await one<SessionUser & Stamps>(
+      `SELECT ${USER_COLUMNS}, password_changed_at, sessions_valid_from FROM users WHERE id = $1`,
       [userId]
     );
   } catch {
-    user = await one<SessionUser>(`SELECT ${USER_COLUMNS} FROM users WHERE id = $1`, [userId]);
+    try {
+      user = await one<SessionUser & Stamps>(
+        `SELECT ${USER_COLUMNS}, password_changed_at FROM users WHERE id = $1`,
+        [userId]
+      );
+    } catch {
+      user = await one<SessionUser>(`SELECT ${USER_COLUMNS} FROM users WHERE id = $1`, [userId]);
+    }
   }
   if (!user) throw new HttpError(401, 'Account no longer exists');
 
@@ -73,16 +99,22 @@ export async function requireUser(req: VercelRequest): Promise<SessionUser> {
   // whole seconds: `iat` has second granularity, so a token minted in the same
   // request right after the change (its iat >= the change second) is NOT killed,
   // while an older token (iat < the change second) is.
-  const changedAt = user.password_changed_at;
-  if (changedAt && issuedAt !== undefined) {
-    const changedSecond = Math.floor(new Date(changedAt).getTime() / 1000);
-    if (changedSecond > issuedAt) {
-      throw new HttpError(401, 'Your password changed. Please sign in again.');
-    }
+  const revokedBefore = (stamp: string | null | undefined): boolean => {
+    if (!stamp || issuedAt === undefined) return false;
+    return Math.floor(new Date(stamp).getTime() / 1000) > issuedAt;
+  };
+  if (revokedBefore(user.password_changed_at)) {
+    throw new HttpError(401, 'Your password changed. Please sign in again.');
+  }
+  // Deliberately its own message: being signed out because you signed in
+  // somewhere else is not an error and should not read like one.
+  if (revokedBefore(user.sessions_valid_from)) {
+    throw new HttpError(401, 'You signed in on another device.');
   }
 
-  // Internal-only; never let it ride along into a response that echoes the user.
+  // Internal-only; never let either ride along into a response that echoes the user.
   delete user.password_changed_at;
+  delete user.sessions_valid_from;
 
   // Every subsequent log line for this request carries who it was for.
   logContext(req, { user_id: user.id, couple_id: user.couple_id ?? undefined });

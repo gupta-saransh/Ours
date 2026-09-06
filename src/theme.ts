@@ -6,6 +6,7 @@
 // Depth = 1px hairline + the surfaceRaised shade. Hierarchy = type and spacing.
 
 import type { TextStyle } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
 
 // ---------------------------------------------------------------------------
 // Theme presets. Five full palettes, all light, all the same aged-stationery
@@ -17,8 +18,11 @@ import type { TextStyle } from 'react-native';
 // evaluates. On web the chosen preset id sits in localStorage and is read
 // synchronously right here at bundle evaluation; picking a new preset persists
 // it and reloads the page once, which re-evaluates everything under the new
-// palette. Native (not deployed) always gets the default; a live ThemeProvider
-// refactor is the eventual native path.
+// palette. Native does the same thing through SecureStore's synchronous
+// getItem, with ONE difference that is not cosmetic: there is no reload, so a
+// newly picked preset applies on the next launch instead of immediately. A
+// live ThemeProvider refactor (~30 files, every module-scope StyleSheet) is
+// what would make it instant on both, and is still the eventual path.
 // ---------------------------------------------------------------------------
 
 export type ThemePresetId = 'parchment' | 'dusk' | 'meadow' | 'tide' | 'petal';
@@ -183,18 +187,34 @@ export function paletteFor(id: ThemePresetId) {
 }
 
 function activePresetId(): ThemePresetId {
-  // localStorage exists on web only; native and the static-export Node pass
-  // fall through to the default.
+  // Web: localStorage, read synchronously right here at bundle evaluation.
   try {
     if (typeof localStorage !== 'undefined') {
       const v = localStorage.getItem(THEME_STORAGE_KEY);
       if (isThemePresetId(v)) return v;
     }
   } catch {}
+  // Native: SecureStore's SYNCHRONOUS getItem, which is what makes the picker
+  // possible on Android and iOS at all. The presets were web-only purely
+  // because a palette has to be chosen before any module evaluates and native
+  // was assumed to have no synchronous storage at module scope; expo-secure-
+  // store has shipped a sync `getItem` since SDK 50, so that is no longer
+  // true. Wrapped like everything else here: if the native module is not ready
+  // this early, we simply fall through to the default rather than crash on
+  // launch, which is exactly the behaviour native had before.
+  try {
+    const v = SecureStore.getItem(THEME_STORAGE_KEY);
+    if (isThemePresetId(v)) return v;
+  } catch {}
   return 'parchment';
 }
 
-/** Store the preset for the next bundle evaluation. Caller reloads the page. */
+/**
+ * Store the preset for the next bundle evaluation. The caller is responsible
+ * for making that evaluation happen: web reloads the page, native cannot
+ * (there is no reload without expo-updates), so it says so and applies on the
+ * next launch. See the Appearance screen.
+ */
 export function persistThemePreset(id: ThemePresetId) {
   try {
     if (typeof localStorage !== 'undefined') {
@@ -202,7 +222,11 @@ export function persistThemePreset(id: ThemePresetId) {
       // Read by the inline script in app/+html.tsx so the page background is
       // right before the bundle loads (no parchment flash on other themes).
       localStorage.setItem('ours.theme-bg', PALETTES[id].surface);
+      return;
     }
+  } catch {}
+  try {
+    SecureStore.setItem(THEME_STORAGE_KEY, id);
   } catch {}
 }
 

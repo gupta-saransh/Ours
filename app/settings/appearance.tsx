@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
 import { Check } from 'lucide-react-native';
@@ -22,23 +22,27 @@ export default function AppearanceSettings() {
   const { status, updateProfile } = useAuth();
   const router = useRouter();
 
+  const [pendingId, setPendingId] = useState<ThemePresetId | null>(null);
+
   if (status === 'loading') return null;
   if (status !== 'signedIn') return <Redirect href="/welcome" />;
-  // Theme switching relies on a synchronous localStorage read at bundle
-  // evaluation, which only exists on web (the deployed platform).
-  if (Platform.OS !== 'web') return <Redirect href="/settings" />;
 
   // Presets bake into module-scope styles, so applying one is: persist the id
-  // (localStorage + account) and reload the page under the new palette.
+  // (device + account), then get the bundle re-evaluated under the new palette.
+  // Web reloads the page. NATIVE CANNOT: there is no reload without pulling in
+  // expo-updates, so it tells the truth and applies on the next launch rather
+  // than pretending nothing happened, which is how this screen used to behave
+  // on Android (it redirected straight back to Settings and looked missing).
   const chooseTheme = async (id: ThemePresetId) => {
     if (id === themePreset) return;
     persistThemePreset(id);
+    setPendingId(id);
     try {
       await updateProfile({ themePreset: id });
     } catch {
       // The local choice still applies; the account catches up next save.
     }
-    if (typeof window !== 'undefined') window.location.reload();
+    if (Platform.OS === 'web' && typeof window !== 'undefined') window.location.reload();
   };
 
   return (
@@ -48,6 +52,16 @@ export default function AppearanceSettings() {
         <Text style={[text.caption, { marginBottom: sp.md }]}>
           Dress your space, for both of you. Your partner wears the new look next time they open Ribbon.
         </Text>
+        {pendingId ? (
+          <Card style={styles.pending}>
+            <Text style={[text.body, { color: colors.accent }]}>
+              {THEME_PRESETS.find((p) => p.id === pendingId)?.name} is saved.
+            </Text>
+            <Text style={[text.caption, { marginTop: sp.xs }]}>
+              Your new look starts the next time you open Ribbon.
+            </Text>
+          </Card>
+        ) : null}
         <Card>
           {THEME_PRESETS.map((p, i) => {
             const pal = paletteFor(p.id);
@@ -68,7 +82,9 @@ export default function AppearanceSettings() {
                     <Text style={text.body}>{p.name}</Text>
                     <Text style={text.caption}>{p.line}</Text>
                   </View>
-                  {active && <Check size={18} color={colors.accent} strokeWidth={2} />}
+                  {(pendingId ? p.id === pendingId : active) && (
+                    <Check size={18} color={colors.accent} strokeWidth={2} />
+                  )}
                 </View>
               </AppPressable>
             );
@@ -87,6 +103,7 @@ const styles = StyleSheet.create({
     maxWidth: 620,
     alignSelf: 'center',
   },
+  pending: { marginBottom: sp.md },
   rowBorder: { borderTopWidth: 1, borderTopColor: colors.hairline },
   themeRow: {
     flexDirection: 'row',

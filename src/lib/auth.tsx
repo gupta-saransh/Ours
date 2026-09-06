@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Platform } from 'react-native';
-import { api, setAuthToken } from './api';
+import { api, setAuthToken, setUnauthorizedHandler } from './api';
 import { loadToken, saveToken } from './storage';
 import { claimSession, clearStashedSession, stashSession } from './handoff';
 import { releaseWebPushForSignOut } from './push-web';
@@ -129,11 +129,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // evaluation, so a look either partner chose (on any device) applies here
     // via one reload on the next app load.
     const shared = data.couple?.theme_preset;
-    if (Platform.OS === 'web' && isThemePresetId(shared) && shared !== themePreset) {
+    if (isThemePresetId(shared) && shared !== themePreset) {
       persistThemePreset(shared);
-      if (typeof window !== 'undefined') window.location.reload();
+      // Web can put the new palette on screen at once. Native has no reload, so
+      // the write above is the whole job and it lands on the next launch.
+      if (Platform.OS === 'web' && typeof window !== 'undefined') window.location.reload();
     }
   }, []);
+
+  // The server can end this session while the app is open: a password change,
+  // or someone signing in on another device, since it is one device at a time.
+  // Land on the sign-in screen straight away instead of leaving a dead app
+  // throwing 401s from every screen the person touches.
+  useEffect(() => {
+    setUnauthorizedHandler((message) => {
+      logEvent('session.revoked_by_server', { reason: message });
+      // clearSession FIRST, for two reasons. It nulls the auth token, so the
+      // push release below cannot 401 its way straight back into this handler;
+      // and the release is what stops a device that is no longer signed in
+      // from going on buzzing. Its server call will fail unauthenticated, which
+      // is fine: the local unsubscribe is the half that matters here, and the
+      // now-dead endpoint 410s on the next send, which sendPush already treats
+      // as "clear this row".
+      clearSession()
+        .then(() => releaseWebPushForSignOut())
+        .catch(() => {});
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [clearSession]);
 
   // Hydrate the session on launch.
   useEffect(() => {

@@ -676,3 +676,24 @@ CREATE TABLE IF NOT EXISTS couple_prompts (
 -- Summing a couple's skips before a given day is the hot read (it resolves the
 -- offset on every prompt load), so it gets the index rather than a scan.
 CREATE INDEX IF NOT EXISTS couple_prompts_offset ON couple_prompts (couple_id, prompt_date);
+
+-- v29: one device at a time.
+--
+-- Sessions are stateless 30-day JWTs, so the only way to end one from the
+-- server is to refuse it on the next request. `password_changed_at` (v22)
+-- already does that for a password change; this is the same mechanism for a
+-- second reason: signing in anywhere revokes every session that came before.
+--
+-- Kept as a SEPARATE column rather than reusing password_changed_at, because
+-- the two answer different questions and produce different copy ("your
+-- password changed" vs "you signed in on another device"), and because
+-- overloading one stamp would mean a routine sign-in claiming a password
+-- change happened.
+--
+-- NULLABLE with NO default, exactly like password_changed_at: a NULL never
+-- revokes, so deploying this logs nobody out. Only the next sign-in stamps it.
+--
+-- The stamp is the new token's own `iat`, never now(), so a database clock a
+-- second ahead of the API cannot revoke the token the same request just
+-- minted and lock the account into a sign-in loop.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS sessions_valid_from TIMESTAMPTZ;
