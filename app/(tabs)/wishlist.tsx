@@ -288,7 +288,7 @@ export default function Wishes({ embedded = false }: { embedded?: boolean } = {}
                 {selected && rewritingId !== w.id && (
                   <View style={styles.skyActions}>
                     <Pressable onPress={() => cameTrue(w)} hitSlop={6}>
-                      <Text style={[styles.skyAction, { color: colors.accent }]}>It came true ♥</Text>
+                      <Text style={[styles.skyAction, { color: colors.accent }]}>It came true ♥︎</Text>
                     </Pressable>
                     <Pressable onPress={() => planAsDate(w)} hitSlop={6}>
                       <Text style={styles.skyAction}>Plan it as a date</Text>

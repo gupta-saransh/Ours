@@ -14,7 +14,7 @@ const FEATURES = [
     line: 'Tap any day and keep a photo and a few lines. Days you have lived together fill up with hearts.',
   },
   {
-    glyph: '♥',
+    glyph: '♥︎',
     title: 'Notes that arrive instantly',
     line: 'Leave a note on your shared wall and it lands on their screen the moment you send it. Seal one as a time capsule for a future day.',
   },

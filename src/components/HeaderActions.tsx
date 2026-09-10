@@ -10,7 +10,7 @@ import { successHaptic } from '@/lib/haptics';
 import { AppPressable, IconButton } from '@/components/kit';
 import { colors, radius, sp, text } from '@/theme';
 
-/** ♥ button, sends a live "thinking of you" to your partner. */
+/** ♥︎ button, sends a live "thinking of you" to your partner. */
 export function NudgeButton() {
   const [sending, setSending] = useState(false);
   const toast = useToast();
@@ -34,7 +34,7 @@ export function NudgeButton() {
       {sending ? (
         <ActivityIndicator size={14} color={colors.surfaceSealed} />
       ) : (
-        <Text style={styles.nudgeText}>Nudge ♥</Text>
+        <Text style={styles.nudgeText}>Nudge ♥︎</Text>
       )}
     </AppPressable>
   );

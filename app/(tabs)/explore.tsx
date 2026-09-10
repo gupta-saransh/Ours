@@ -2,9 +2,9 @@ import React from 'react';
 import { ScrollView, StyleSheet, Text } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
+  BookOpen,
   CalendarHeart,
   ChevronRight,
-  Clapperboard,
   Flame,
   MessageCircleQuestion,
   Star,
@@ -17,10 +17,9 @@ import { colors, sp, text } from '@/theme';
  *
  * Built as a flat list of single-line rows opening their own pages, exactly the
  * shape Settings uses, and for the same reason: several of these screens had no
- * permanent way in at all. Picture Night was reachable ONLY from a Home card,
- * so if that card was not showing there was genuinely no route to it. The
- * streak screen hid behind a small chip, milestones behind a Home link, and the
- * weekly recaps needed a Home row invented purely to get back to them.
+ * permanent way in at all. The streak screen hid behind a small chip,
+ * milestones behind a Home link, and the weekly recaps needed a Home row
+ * invented purely to get back to them.
  *
  * Today's Prompt and This or That KEEP their Home cards. This is a second door,
  * not a move: the daily cards are the point of Home, and the list is for when
@@ -38,13 +37,6 @@ export default function Explore() {
 
         <Section label="Play together">
           <Card>
-            <ListRow
-              leading={icon(Clapperboard)}
-              title="Picture Night"
-              caption="Two mystery movies a night, seven guesses between you"
-              trailing={chevron}
-              onPress={() => router.push('/picture-night')}
-            />
             {/* Today's prompt already has the page shape we want for all of
                 these: the live question on top, everything you have answered
                 below. This or That has no page of its own yet, only its Home
@@ -63,6 +55,13 @@ export default function Explore() {
 
         <Section label="Look back">
           <Card>
+            <ListRow
+              leading={icon(BookOpen)}
+              title="Your book"
+              caption="Every day you kept something, a page at a time"
+              trailing={chevron}
+              onPress={() => router.push('/book')}
+            />
             <ListRow
               leading={icon(Flame)}
               title="Your streak"

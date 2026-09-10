@@ -182,7 +182,7 @@ function MilestoneCard({
       <Text style={[text.title, { marginTop: sp.md, marginBottom: sp.base }]}>{milestone.title}</Text>
       {c.past && milestone.kind === 'custom' ? (
         <Text style={styles.countPast}>
-          {c.days === 0 ? 'Today ♥' : `${c.days.toLocaleString()} ${c.days === 1 ? 'day' : 'days'} ago`}
+          {c.days === 0 ? 'Today ♥︎' : `${c.days.toLocaleString()} ${c.days === 1 ? 'day' : 'days'} ago`}
         </Text>
       ) : (
         <View style={styles.countRow}>

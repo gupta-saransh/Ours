@@ -28,7 +28,7 @@ export function NudgeToast() {
 
   useCoupleEvent('nudge', (data) => {
     if (data?.fromId && data.fromId === user?.id) return; // don't toast yourself
-    show(`${data?.fromName ?? 'Your person'} is thinking of you ♥`);
+    show(`${data?.fromName ?? 'Your person'} is thinking of you ♥︎`);
   });
 
   useCoupleEvent('partner.joined', (data) => {

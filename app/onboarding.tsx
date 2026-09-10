@@ -259,7 +259,7 @@ function PartnerStep({
     if (!code) return;
     const outcome = await shareOrCopy(inviteMessage(firstName), inviteLink(code));
     if (outcome === 'copied') {
-      setShared('Invite copied. Paste it to them ♥');
+      setShared('Invite copied. Paste it to them ♥︎');
       setTimeout(() => setShared(null), 3000);
     }
   };

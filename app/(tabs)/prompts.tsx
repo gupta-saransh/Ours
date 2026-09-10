@@ -159,7 +159,7 @@ export default function Prompts() {
             {streak && (
               <Text style={styles.streakLine}>
                 {streak.current >= 1
-                  ? `♥ ${streak.current === 1 ? 'Day 1 of your streak' : `${streak.current} days in a row`}${
+                  ? `♥︎ ${streak.current === 1 ? 'Day 1 of your streak' : `${streak.current} days in a row`}${
                       streak.longest > streak.current ? ` · longest ${streak.longest}` : ''
                     }`
                   : streak.longest >= 1

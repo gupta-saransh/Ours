@@ -182,7 +182,7 @@ export default function Settings() {
 
       <Sheet visible={showPwSheet} onClose={() => setShowPwSheet(false)} title="Change password">
         {pwSaved ? (
-          <Text style={[text.bodySerif, { color: colors.positive }]}>Your password is updated ♥</Text>
+          <Text style={[text.bodySerif, { color: colors.positive }]}>Your password is updated ♥︎</Text>
         ) : (
           <View>
             <TextField

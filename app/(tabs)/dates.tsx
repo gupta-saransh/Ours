@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { Pencil, Sparkles, Star, Trash2 } from 'lucide-react-native';
@@ -25,6 +24,7 @@ import {
 } from '@/components/kit';
 import { Sheet } from '@/components/Sheet';
 import { LockBadge } from '@/components/LockBadge';
+import { RatioImage } from '@/components/RatioImage';
 import { colors, radius, sp, text } from '@/theme';
 import { formatDay } from '@/lib/format';
 import { useComposeParam } from '@/lib/useComposeParam';
@@ -459,7 +459,7 @@ function ProposalDetail({
           {proposal.reflection ? (
             <Text style={[text.bodySerif, { marginTop: sp.md }]}>{proposal.reflection}</Text>
           ) : (
-            <Text style={[text.bodySerif, { marginTop: sp.md }]}>You logged this one. ♥</Text>
+            <Text style={[text.bodySerif, { marginTop: sp.md }]}>You logged this one. ♥︎</Text>
           )}
           {proposal.memory_id ? (
             <Text style={[text.caption, { marginTop: sp.lg, color: colors.accent }]}>
@@ -488,7 +488,7 @@ function ProposalDetail({
     return (
       <>
         <Text style={[text.caption, { marginBottom: sp.lg }]}>{when || 'No date set, just the promise.'}</Text>
-        <Text style={[text.bodySerif, { marginBottom: sp.sm }]}>You both said yes to this one. ♥</Text>
+        <Text style={[text.bodySerif, { marginBottom: sp.sm }]}>You both said yes to this one. ♥︎</Text>
         {days !== null && days > 0 && (
           <Text style={text.bodySerif}>{days === 1 ? 'It is tomorrow.' : `${days} days to go.`}</Text>
         )}
@@ -622,7 +622,7 @@ function ReflectSheet({
           />
           <Pressable onPress={pickPhoto} style={styles.photoPick}>
             {thumb ? (
-              <Image source={{ uri: thumb }} style={styles.photoPreview} contentFit="cover" />
+              <RatioImage uri={thumb} ratio={16 / 10} style={styles.photoPreview} event="date-photo-preview" />
             ) : (
               <Text style={[text.body, { color: colors.inkMuted }]}>✧ Add a photo to your timeline</Text>
             )}
@@ -850,7 +850,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: colors.surfaceRaised,
   },
-  photoPreview: { width: '100%', aspectRatio: 16 / 10 },
+  photoPreview: { width: '100%' },
   saveIdeaRow: { flexDirection: 'row', alignItems: 'center', gap: sp.md, paddingVertical: sp.sm },
   checkbox: {
     width: 22,

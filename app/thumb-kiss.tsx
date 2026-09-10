@@ -134,7 +134,7 @@ export default function ThumbKissScreen() {
   if (!partnerHere) {
     statusLine = holding ? `Keep holding. ${partnerName} is not here yet.` : `Waiting for ${partnerName} to join you here.`;
   } else if (matchInfo && !holding) {
-    statusLine = 'You found each other ♥';
+    statusLine = 'You found each other ♥︎';
   } else if (holding && partnerHolding) {
     statusLine = 'Right on time.';
   } else if (holding) {
@@ -170,7 +170,7 @@ export default function ThumbKissScreen() {
             onPressOut={() => press(false)}
             style={[styles.disc, holding && styles.discHeld, noSelect]}
           >
-            <Text style={[styles.discGlyph, noSelect]}>♥</Text>
+            <Text style={[styles.discGlyph, noSelect]}>♥︎</Text>
           </AppPressable>
 
           {!partnerHere && (

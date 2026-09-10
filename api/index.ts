@@ -44,7 +44,7 @@ import referral from './_routes/referral';
 import todos from './_routes/todos';
 import todoItem from './_routes/todo-item';
 import thumbKiss from './_routes/thumb-kiss';
-import pictureNight from './_routes/picture-night';
+import book from './_routes/book';
 import secretChat from './_routes/secret-chat';
 import secretCode from './_routes/secret-code';
 
@@ -110,7 +110,7 @@ const routes: Partial<Record<string, Handler>> = {
   todos,
   'todos/:id': todoItem,
   'thumb-kiss': thumbKiss,
-  'picture-night': pictureNight,
+  book,
   // Secret chat keeps everything to two path segments on purpose: the router
   // below only resolves `a/b` and `a/:id`, so `secret/chat/:id` would never
   // match. Hyphenated first segment, same shape as messages/messages/:id.

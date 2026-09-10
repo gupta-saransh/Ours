@@ -135,7 +135,7 @@ export function NotificationsInvite() {
       successHaptic();
       logEvent('push.invite_accepted');
       close();
-      toast.show('Lovely. We will keep you close ♥');
+      toast.show('Lovely. We will keep you close ♥︎');
     } catch (err: any) {
       // Usually the browser prompt was dismissed or blocked. Say so plainly and
       // stop asking, since only browser settings can undo it now.
@@ -180,7 +180,7 @@ export function NotificationsInvite() {
         {/* Stop taps inside the card from closing it. */}
         <Pressable style={styles.card} onPress={(e) => e.stopPropagation()}>
           <View style={styles.seal}>
-            <Text style={styles.sealHeart}>♥</Text>
+            <Text style={styles.sealHeart}>♥︎</Text>
           </View>
           <Text style={styles.flourish}>✦</Text>
           <Text style={styles.title}>{copy.title}</Text>

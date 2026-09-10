@@ -11,9 +11,7 @@
  * THE FIX: walk the pool SEQUENTIALLY through ONE fixed shuffled order, indexed
  * by the day number. Every entry appears exactly once before any entry appears
  * twice, so a pool of N lasts N draws with no repeats, guaranteed rather than
- * merely likely. Picture Night already does this (`puzzleIndexesFor`) for the
- * same reason; this generalises it so the prompt and the game share one tested
- * implementation.
+ * merely likely, so the prompt and the game share one tested implementation.
  *
  * WHY THE ORDER IS FIXED RATHER THAN RESHUFFLED EACH LAP. Reshuffling per lap
  * is the obvious "don't be predictable" improvement and it is wrong: the
@@ -24,10 +22,6 @@
  * to fix. One fixed order walked cyclically makes a repeat inside N draws
  * arithmetically impossible. Predictability across laps costs nothing here: a
  * lap is months long, and nobody is memorising the running order.
- *
- * `dayNumber` is duplicated from picture-night.ts on purpose: that module's
- * output IS its puzzle schedule, and its archive calendar has to keep resolving
- * every past date to the same films, so it is deliberately left untouched.
  */
 
 /** Days since the epoch for a YYYY-MM-DD string, or null if it is not one. */
@@ -39,7 +33,7 @@ export function dayNumber(dateStr: string): number | null {
   return Math.floor(t / 86_400_000);
 }
 
-/** FNV-1a, the same hash picture-night.ts uses for its pool ordering. */
+/** FNV-1a, for the pool ordering. */
 function hashString(s: string): number {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) {

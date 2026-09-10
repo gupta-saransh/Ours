@@ -20,7 +20,7 @@ export function showHearts() {
  * X's birthday"). Deliberately NOT literal multicolor confetti: the design
  * system's "no confetti" rule stands, and there is exactly ONE sanctioned
  * shower engine (below) that every celebration reuses. This is that same
- * engine wearing small rectangles in the app's own palette instead of ♥
+ * engine wearing small rectangles in the app's own palette instead of ♥︎
  * glyphs, not a second system.
  */
 export function showConfetti() {
@@ -141,7 +141,7 @@ export function Burst({ variant, onDone }: { variant: Variant; onDone: () => voi
             key={i}
             style={{ position: 'absolute', left: `${s.left}%`, top: 0, fontSize: s.size, color: s.color, opacity, transform }}
           >
-            ♥
+            ♥︎
           </Animated.Text>
         );
       })}

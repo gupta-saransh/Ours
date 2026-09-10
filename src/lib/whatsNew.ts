@@ -51,17 +51,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
     title: 'A tidier home',
     bullets: [
       'To-dos, Dates and Wishes now live together under Plans, as three tabs at the top.',
-      'The new Explore tab gathers everything else: Picture Night, your prompt, your streak, recaps and milestones.',
-      'Picture Night is two mystery movies a night, guessed together with seven shared tries.',
-    ],
-  },
-  {
-    id: '2026-07-26-picture-night',
-    title: 'Picture Night',
-    bullets: [
-      'Two mystery movies every night. Guess them together, seven tries shared between the two of you.',
-      'Every guess shows what it has in common with the answer, and your person sees it appear live.',
-      'Missed a night? The calendar lets you play any night you like.',
+      'The new Explore tab gathers everything else: your prompt, your streak, recaps and milestones.',
     ],
   },
   {

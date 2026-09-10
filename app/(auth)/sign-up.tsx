@@ -55,11 +55,11 @@ export default function SignUp() {
           // Say it out loud, so a link that lost its code is obvious instead of
           // looking like an ordinary sign-up that quietly failed to pair.
           <Text style={[text.caption, { color: colors.accent, marginTop: -sp.lg, marginBottom: sp.xl }]}>
-            You are joining their space. Make your account and you two are linked ♥
+            You are joining their space. Make your account and you two are linked ♥︎
           </Text>
         ) : typeof ref === 'string' && ref.length > 0 ? (
           <Text style={[text.caption, { color: colors.accent, marginTop: -sp.lg, marginBottom: sp.xl }]}>
-            A friend sent you this way ♥
+            A friend sent you this way ♥︎
           </Text>
         ) : null}
 

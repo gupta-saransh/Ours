@@ -221,14 +221,14 @@ export function MemoryComments({
                             variant === 'dark' && c.hearted_by_me && { color: DARK.danger },
                           ]}
                         >
-                          {c.hearted_by_me ? '♥' : '♡'}
+                          {c.hearted_by_me ? '♥︎' : '♡'}
                           {c.hearts > 0 ? ` ${c.hearts}` : ''}
                         </Text>
                       </Pressable>
                     </View>
                   )}
                   {mine && c.hearts > 0 && confirmId !== c.id && (
-                    <Text style={[styles.loved, { color: pal.faint }]}>♥ Loved</Text>
+                    <Text style={[styles.loved, { color: pal.faint }]}>♥︎ Loved</Text>
                   )}
                   {mine && (
                     <View style={styles.actions}>

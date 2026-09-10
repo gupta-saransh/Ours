@@ -48,7 +48,7 @@ export function WhatsNewModal() {
           <View style={styles.bullets}>
             {entry.bullets.map((b, i) => (
               <View key={i} style={styles.bulletRow}>
-                <Text style={styles.bulletMark}>♥</Text>
+                <Text style={styles.bulletMark}>♥︎</Text>
                 <Text style={styles.bulletText}>{b}</Text>
               </View>
             ))}

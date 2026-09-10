@@ -220,7 +220,7 @@ function PersonCell({
 }
 
 /**
- * The shared month. A ♥ marks a day you both answered (the days that actually
+ * The shared month. A ♥︎ marks a day you both answered (the days that actually
  * count); a half mark means only one of you did. Mirrors the Memories calendar
  * so the two read as the same object.
  */
@@ -278,7 +278,7 @@ function StreakCalendar({ days, partnerName }: { days: AnswerDay[]; partnerName:
           return (
             <View key={key} style={[styles.cell, isToday && styles.cellToday]}>
               {both ? (
-                <Text style={styles.cellHeart}>♥</Text>
+                <Text style={styles.cellHeart}>♥︎</Text>
               ) : one ? (
                 <Text style={styles.cellHalf}>♡</Text>
               ) : (
@@ -290,7 +290,7 @@ function StreakCalendar({ days, partnerName }: { days: AnswerDay[]; partnerName:
       </View>
       <View style={styles.legend}>
         <Text style={styles.legendItem}>
-          <Text style={styles.cellHeart}>♥</Text> both of you
+          <Text style={styles.cellHeart}>♥︎</Text> both of you
         </Text>
         <Text style={styles.legendItem}>
           <Text style={styles.cellHalf}>♡</Text> one of you

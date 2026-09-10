@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
-import { Image } from 'expo-image';
 import { api } from '@/lib/api';
 import { Card, Empty, ErrorState, Screen, Skeleton } from '@/components/kit';
+import { RatioImage } from '@/components/RatioImage';
 import { colors, radius, sp, text } from '@/theme';
 import { formatDay } from '@/lib/format';
 
@@ -79,7 +79,14 @@ export default function Reflections() {
               {photos.length > 0 && (
                 <View style={styles.strip}>
                   {photos.map((g) => (
-                    <Image key={g.id} source={{ uri: g.thumb_data! }} style={styles.stripPhoto} contentFit="cover" />
+                    <RatioImage
+                      key={g.id}
+                      uri={g.thumb_data}
+                      ratio={1}
+                      recyclingKey={g.id}
+                      style={styles.stripPhoto}
+                      event="recap-strip"
+                    />
                   ))}
                 </View>
               )}

@@ -12,8 +12,7 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Image } from 'expo-image';
-import { ChevronDown, Clapperboard, Flame, Lock, Shuffle } from 'lucide-react-native';
+import { Flame, Lock, Shuffle } from 'lucide-react-native';
 import * as Clipboard from 'expo-clipboard';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -36,6 +35,7 @@ import {
 } from '@/components/kit';
 import { Sheet } from '@/components/Sheet';
 import { Avatar } from '@/components/Avatar';
+import { RatioImage } from '@/components/RatioImage';
 import { BellButton, NudgeButton, SettingsButton, ThumbKissButton } from '@/components/HeaderActions';
 import { colors, font, radius, sp, text } from '@/theme';
 import { countdownTo, daysSince, formatDay, nextOccurrence, parseTimestamp } from '@/lib/format';
@@ -60,16 +60,6 @@ interface PromptState {
   /** Why not, so the card can say so rather than showing nothing. */
   skipBlocked?: 'answered' | 'spent' | null;
   streak?: StreakState;
-}
-
-interface StoryState {
-  points: number;
-  level: number;
-  levelTitle: string;
-  levelStart: number;
-  nextAt: number | null;
-  counts: Record<string, number>;
-  recent?: { kind: string; points: number; created_at: string }[];
 }
 
 interface GameState {
@@ -101,53 +91,10 @@ interface GameState {
  */
 const HEART = '♥︎';
 
-// Client copies of the server's levels + point sources (api/_routes/home.ts);
-// keep in sync.
-const LEVELS: { at: number; title: string }[] = [
-  { at: 0, title: 'First Glance' },
-  { at: 15, title: 'Getting Closer' },
-  { at: 40, title: 'Finding Our Rhythm' },
-  { at: 80, title: 'Love Letters' },
-  { at: 140, title: 'Slow Dances' },
-  { at: 220, title: 'Golden Hours' },
-  { at: 320, title: 'Building a Life' },
-  { at: 450, title: 'The Long Song' },
-  { at: 620, title: 'A Thousand Days' },
-  { at: 850, title: 'Ever After' },
-];
 
-// How the road ceremony describes the place you reached: real things, never a
-// score. Singular/plural forms for the top few counts.
-const MADE_OF: { key: string; one: string; many: string }[] = [
-  { key: 'memories', one: 'memory', many: 'memories' },
-  { key: 'notes', one: 'little note', many: 'little notes' },
-  { key: 'answers', one: 'answered question', many: 'answered questions' },
-  { key: 'dates_done', one: 'date', many: 'dates' },
-  { key: 'bucket_done', one: 'wish come true', many: 'wishes come true' },
-  { key: 'milestones', one: 'day that matters', many: 'days that matter' },
-  { key: 'comments', one: 'comment', many: 'comments' },
-  { key: 'guesses', one: 'right guess', many: 'right guesses' },
-];
 
-// How a recent road-moving moment reads in "What moved you lately".
-const RECENT_LABEL: Record<string, string> = {
-  memory: 'A memory you kept',
-  note: 'A note you left',
-  answer: 'A question you answered',
-  comment: 'A comment under a memory',
-  milestone: 'A day you marked',
-  bucket: 'A wish that came true',
-  date: 'A date you went on',
-  guess: 'A right guess',
-  todo: 'A to-do you finished',
-};
 
 interface HomeData {
-  pictureNight: {
-    rounds: { round: number; solved: boolean; guesses: number; started: boolean }[];
-    solvedToday: number;
-    allDone: boolean;
-  } | null;
   couple: { id: string; invite_code: string; created_at: string } | null;
   partner: { id: string; display_name: string } | null;
   daysBasis: string | null;
@@ -158,7 +105,15 @@ interface HomeData {
   prompt: PromptState;
   upcomingDate: { id: string; title: string; location: string | null; proposed_for: string } | null;
   streak: StreakState;
-  story: StoryState;
+  /** The Book's consistency for this week. See api/_lib/book.ts. */
+  book: {
+    weeksWritten: number;
+    runWeeks: number;
+    thisWeekStart: string;
+    thisWeekDays: string[];
+    thisWeekWritten: string[];
+    forgiving: boolean;
+  } | null;
   game: GameState | null;
   countdown: { id: string; daysUntil: number; label: string } | null;
   todos: {
@@ -194,9 +149,6 @@ export default function Home() {
   const [copied, setCopied] = useState(false);
   const [answerOpen, setAnswerOpen] = useState(false);
   const [skipping, setSkipping] = useState(false);
-  const [storyOpen, setStoryOpen] = useState(false);
-  const [levelsOpen, setLevelsOpen] = useState(false);
-  const [levelReveal, setLevelReveal] = useState<StoryState | null>(null);
   const showeredRef = React.useRef(false);
   // The prompt date we last celebrated for, so the streak hearts shower fires
   // exactly once the day both partners answer (never twice, never on reopen).
@@ -219,16 +171,6 @@ export default function Home() {
       confettiShownRef.current = true;
       showConfetti();
     }
-    // Reaching a new level earns the couple their little ceremony. The last
-    // celebrated level lives client-side (web localStorage; native skips
-    // quietly), so it fires once per device.
-    try {
-      if (typeof localStorage !== 'undefined' && home.story) {
-        const prev = Number(localStorage.getItem('ours.story-chapter') || '0');
-        if (prev > 0 && home.story.level > prev) setLevelReveal(home.story);
-        localStorage.setItem('ours.story-chapter', String(home.story.level));
-      }
-    } catch {}
     return home;
   }, []);
 
@@ -322,7 +264,7 @@ export default function Home() {
     .filter((m) => m.next.getTime() >= new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime())
     .sort((a, b) => a.next.getTime() - b.next.getTime())
     .slice(0, 2);
-  const initials = [user?.display_name?.[0], data.partner?.display_name?.[0]].filter(Boolean).join(' ♥ ');
+  const initials = [user?.display_name?.[0], data.partner?.display_name?.[0]].filter(Boolean).join(' ♥︎ ');
 
   const copyCode = async () => {
     if (!data.couple) return;
@@ -360,7 +302,7 @@ export default function Home() {
                 <Avatar id={user?.avatar} name={user?.display_name} size={56} />
                 {data.partner && (
                   <>
-                    <Text style={styles.heroHeart}>♥</Text>
+                    <Text style={styles.heroHeart}>♥︎</Text>
                     <Avatar id={authPartner?.avatar} name={data.partner.display_name} size={56} />
                   </>
                 )}
@@ -382,7 +324,7 @@ export default function Home() {
               </>
             ) : (
               <>
-                <Text style={[text.display, styles.heroDays]}>Here is to you two ♥</Text>
+                <Text style={[text.display, styles.heroDays]}>Here is to you two ♥︎</Text>
                 <AppPressable onPress={addMilestone} style={{ marginTop: sp.xs }}>
                   <Text style={[text.caption, { color: colors.accent, textAlign: 'center' }]}>
                     + Add the day it began, and we will start counting
@@ -402,12 +344,11 @@ export default function Home() {
         </FadeIn>
 
         {data.countdown && (
-          <FadeIn delay={20}>
+          <FadeIn>
             <AppPressable onPress={() => router.push('/milestones')} style={styles.countdownCard}>
-              <Text style={styles.countdownGlyphs}>✦ ♥ ✦</Text>
               <Text style={styles.countdownHeadline}>
                 {data.countdown.daysUntil === 0
-                  ? `Today is ${data.countdown.label} ♥`
+                  ? `Today is ${data.countdown.label} ♥︎`
                   : `${data.countdown.daysUntil} ${data.countdown.daysUntil === 1 ? 'day' : 'days'} to ${data.countdown.label}`}
               </Text>
             </AppPressable>
@@ -415,7 +356,7 @@ export default function Home() {
         )}
 
         {!data.partner && data.couple && (
-          <FadeIn delay={40}>
+          <FadeIn>
             <Section label="Just you here so far">
               <Card>
                 <Text style={[text.bodySerif, { marginBottom: sp.base }]}>
@@ -432,7 +373,7 @@ export default function Home() {
         )}
 
         {/* Today's prompt */}
-        <FadeIn delay={80}>
+        <FadeIn>
           <Section label="Today's prompt" trailing={
             <Pressable onPress={() => router.push('/prompts')} hitSlop={8}>
               <Text style={[text.caption, { color: colors.accent }]}>History</Text>
@@ -500,8 +441,8 @@ export default function Home() {
                 {data.streak && data.streak.countedToday && data.streak.current >= 1 && (
                   <Text style={[text.caption, { marginTop: sp.md }]}>
                     {data.streak.current === 1
-                      ? 'Day one. Come back tomorrow to make it two. ♥'
-                      : `That makes ${data.streak.current} days in a row. ♥`}
+                      ? 'Day one. Come back tomorrow to make it two. ♥︎'
+                      : `That makes ${data.streak.current} days in a row. ♥︎`}
                   </Text>
                 )}
               </Card>
@@ -511,7 +452,7 @@ export default function Home() {
 
         {/* This-or-That: the daily two-tap game with a mutual reveal. */}
         {data.game && (
-          <FadeIn delay={90}>
+          <FadeIn>
             <Section label="Today's This or That">
               <GameCard
                 state={data.game}
@@ -523,133 +464,141 @@ export default function Home() {
           </FadeIn>
         )}
 
-        {/* Picture Night. Sits BELOW This-or-That and collapses to one line once
-            there is nothing left to do tonight, so it only takes real space on
-            Home while it is actually asking for something. Two a day means it
-            cannot use the reflection card's "only on its day" trick. */}
-        {data.pictureNight && data.partner && (
-          <FadeIn delay={100}>
-            <PictureNightCard state={data.pictureNight} />
+        {/* On this day. PROMOTED: this used to render last, below the pinned
+            note, as a small thumbnail in a row. It is the single most emotional
+            thing Home has, so it now sits directly under the day's asks and the
+            photo is the card rather than an inset square. Tapping opens that
+            exact memory, which it also did not used to do. */}
+        {data.resurfaced && (
+          <FadeIn>
+            <Section label={data.resurfaced.tag}>
+              <PressableCard
+                onPress={() => router.push(`/timeline?open=${data.resurfaced!.id}&t=${Date.now()}`)}
+              >
+                {data.resurfaced.thumb_data && (
+                  <RatioImage
+                    uri={data.resurfaced.thumb_data}
+                    recyclingKey={data.resurfaced.id}
+                    style={styles.resurfacedPhoto}
+                    event="home-resurfaced"
+                  />
+                )}
+                {data.resurfaced.note ? (
+                  <Text style={text.bodySerif} numberOfLines={3}>
+                    {data.resurfaced.note}
+                  </Text>
+                ) : null}
+                <Text style={[text.caption, { marginTop: sp.xs }]}>
+                  {formatDay(data.resurfaced.memory_date)}
+                </Text>
+              </PressableCard>
+            </Section>
           </FadeIn>
         )}
 
-        {/* The winding path: where you two are, never a number. Tap to unfold
-            what moved you lately; "See the whole road" opens the map. */}
-        {data.story && (
-          <FadeIn delay={100}>
-            <Section label="Your path">
-              <PressableCard
-                onPress={() => {
-                  tapHaptic();
-                  setStoryOpen((o) => !o);
-                }}
-              >
-                {/* The road: passed places gold, you two at the heart, the rest ahead. */}
-                <View style={styles.pathTrack}>
-                  {LEVELS.map((_, i) => {
-                    const n = i + 1;
-                    if (n === data.story.level) {
-                      return (
-                        <Text key={i} style={styles.pathHere}>
-                          ♥
+        {/* What's ahead. ONE section: the next date and the next milestones used
+            to be two stacked cards answering the same question, and the
+            milestones one rendered even when empty, so a brand new couple was
+            shown an empty card telling them it was empty. Now it appears only
+            when there is genuinely something ahead. */}
+        {(data.upcomingDate || upcoming.length > 0) && (
+          <FadeIn>
+            <Section
+              label="What's ahead"
+              trailing={
+                <Pressable onPress={addMilestone} hitSlop={8}>
+                  <Text style={[text.caption, { color: colors.accent }]}>+ Add</Text>
+                </Pressable>
+              }
+            >
+              <Card>
+                {data.upcomingDate && (
+                  <AppPressable onPress={() => router.push('/dates')}>
+                    <View style={styles.rowBetween}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={text.subtitle}>{data.upcomingDate.title}</Text>
+                        <Text style={text.caption}>
+                          {formatDay(data.upcomingDate.proposed_for)}
+                          {data.upcomingDate.location ? ` · ${data.upcomingDate.location}` : ''}
                         </Text>
-                      );
-                    }
-                    return <View key={i} style={[styles.pathDot, n < data.story.level && styles.pathDotPassed]} />;
+                      </View>
+                      <Text style={styles.upcomingDays}>
+                        {daysUntilLabel(data.upcomingDate.proposed_for)}
+                      </Text>
+                    </View>
+                  </AppPressable>
+                )}
+                {upcoming.map((m, i) => {
+                  const c = countdownTo(m.next, now);
+                  const first = i === 0 && !data.upcomingDate;
+                  return (
+                    <AppPressable key={m.id} onPress={() => router.push('/milestones')}>
+                      <View style={[styles.rowBetween, !first && styles.rowTopBorder]}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={text.subtitle}>{m.title}</Text>
+                          <Text style={text.caption}>{formatDay(m.next.toISOString())}</Text>
+                        </View>
+                        <Text style={styles.upcomingDays}>{c.days === 0 ? 'today ♥︎' : `${c.days}d`}</Text>
+                      </View>
+                    </AppPressable>
+                  );
+                })}
+              </Card>
+            </Section>
+          </FadeIn>
+        )}
+
+        {/* The Book: this week as seven slots, and how many weeks in a row
+            have a page. Replaces the winding path, which measured invisibly
+            and showed nothing (PRD-the-book.md §5.4). One in, one out, or Home
+            gains a thirteenth card and the clutter this pass fixed comes back.
+            The empty slots ARE the mechanic; there is deliberately no warning
+            colour and no "don't lose it" language, because the run forgives a
+            quiet week and a keepsake should never nag. */}
+        {data.book && (
+          <FadeIn>
+            <Section
+              label="Your book"
+              trailing={
+                <Pressable onPress={() => router.push('/book')} hitSlop={8}>
+                  <Text style={[text.caption, { color: colors.accent }]}>Read it</Text>
+                </Pressable>
+              }
+            >
+              <PressableCard onPress={() => router.push('/book')}>
+                <View style={styles.bookWeek}>
+                  {data.book.thisWeekDays.map((date, i) => {
+                    const has = data.book!.thisWeekWritten.includes(date);
+                    return (
+                      <View key={date} style={[styles.bookDay, has && styles.bookDayFull]}>
+                        <Text style={[styles.bookDayText, has && styles.bookDayTextFull]}>
+                          {'MTWTFSS'[i]}
+                        </Text>
+                      </View>
+                    );
                   })}
                 </View>
-                <View style={styles.rowBetween}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={text.micro}>You two are at</Text>
-                    <Text style={[text.subtitle, { marginTop: 2 }]}>{data.story.levelTitle}</Text>
-                    <Text style={[text.caption, { marginTop: sp.xs }]}>
-                      {data.story.nextAt !== null
-                        ? `The road bends on toward ${LEVELS[data.story.level]?.title ?? 'somewhere new'}.`
-                        : 'The far end of the road. You walk on together. ♥'}
-                    </Text>
-                  </View>
-                  <ChevronDown
-                    size={16}
-                    color={colors.inkFaint}
-                    strokeWidth={1.75}
-                    style={storyOpen ? { transform: [{ rotate: '180deg' }] } : undefined}
-                  />
-                </View>
-                {storyOpen && (
-                  <View style={styles.storyBreakdown}>
-                    <Text style={[text.caption, { marginBottom: sp.md }]}>
-                      The road moves as your life fills this place: memories, little notes, answers to the daily
-                      question, dates you go on, wishes that come true. No score, no hurry. Just keep going.
-                    </Text>
-                    {data.story.recent && data.story.recent.length > 0 && (
-                      <>
-                        <Text style={[text.micro, { marginBottom: sp.xs }]}>What moved you lately</Text>
-                        {data.story.recent.map((r, i) => (
-                          <View key={`${r.kind}-${r.created_at}-${i}`} style={styles.storySourceRow}>
-                            <Text style={text.caption}>{RECENT_LABEL[r.kind] ?? 'Something you kept'}</Text>
-                            <Text style={[text.caption, { color: colors.accent }]}>{formatDay(r.created_at)}</Text>
-                          </View>
-                        ))}
-                      </>
-                    )}
-                    <Pressable
-                      onPress={() => setLevelsOpen(true)}
-                      hitSlop={8}
-                      style={{ alignSelf: 'center', marginTop: sp.md }}
-                    >
-                      <Text style={[text.caption, { color: colors.accent }]}>See the whole road</Text>
-                    </Pressable>
-                  </View>
-                )}
+                <Text style={[text.body, { marginTop: sp.md }]}>
+                  {data.book.runWeeks === 0
+                    ? 'Keep one small thing and this week becomes a page.'
+                    : data.book.runWeeks === 1
+                      ? 'One week with a page in it.'
+                      : `${data.book.runWeeks} weeks in a row with a page.`}
+                </Text>
               </PressableCard>
             </Section>
           </FadeIn>
         )}
 
-        {/* Weekly to-do standing: what got done together, what is still waiting. */}
-        {data.todos && (data.todos.weekTotal > 0 || data.todos.overdue > 0) && (
-          <FadeIn delay={110}>
-            <Section label="Keeping each other on track">
-              <PressableCard onPress={() => router.push('/todos')}>
-                <View style={styles.rowBetween}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={text.subtitle}>
-                      {data.todos.weekDone} of {data.todos.weekTotal} done this week
-                    </Text>
-                    {data.todos.overdue > 0 && (
-                      <Text style={[text.caption, { color: colors.danger, marginTop: sp.xs }]}>
-                        {data.todos.overdue} unfinished from earlier
-                      </Text>
-                    )}
-                  </View>
-                  {data.todos.todayTotal > 0 && (
-                    <Text style={styles.upcomingDays}>
-                      {data.todos.todayDone}/{data.todos.todayTotal} today
-                    </Text>
-                  )}
-                </View>
-                {data.todos.wins.length > 0 && (
-                  <View style={{ marginTop: sp.md }}>
-                    {data.todos.wins.map((w, i) => (
-                      <Text
-                        key={i}
-                        style={[text.caption, i > 0 && { marginTop: sp.xs }]}
-                        numberOfLines={1}
-                      >
-                        ✓ {w.title}
-                        {w.done_by === user?.id ? ' · you' : data.partner ? ` · ${data.partner.display_name}` : ''}
-                      </Text>
-                    ))}
-                  </View>
-                )}
-              </PressableCard>
-            </Section>
-          </FadeIn>
-        )}
+        {/* The to-do standing card that used to sit here is gone. To-dos have
+            their own screen under Plans, reachable from the tab bar and the add
+            menu, and a chores summary is not what Home is for. */}
 
-        {/* Weekly reflection, Sundays only */}
+        {/* Weekly reflection, Sundays only. Kept despite the cull: it appears
+            one day in seven, it is a payoff rather than an ask, and it is the
+            only place a recap can actually be saved. */}
         {data.isSunday && data.reflection && (
-          <FadeIn delay={120}>
+          <FadeIn>
             <Section label="This week">
               <ReflectionCard
                 reflection={data.reflection}
@@ -666,93 +615,10 @@ export default function Home() {
             so keeping a permanent Home row for them is the clutter it was
             invented to avoid. The Sunday reflection card itself is untouched. */}
 
-        {data.upcomingDate && (
-          <FadeIn delay={120}>
-            <Section label="Upcoming date">
-              <PressableCard onPress={() => router.push('/dates')}>
-                <View style={styles.rowBetween}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={text.subtitle}>{data.upcomingDate.title}</Text>
-                    <Text style={text.caption}>
-                      {formatDay(data.upcomingDate.proposed_for)}
-                      {data.upcomingDate.location ? ` · ${data.upcomingDate.location}` : ''}
-                    </Text>
-                  </View>
-                  <Text style={styles.upcomingDays}>
-                    {daysUntilLabel(data.upcomingDate.proposed_for)}
-                  </Text>
-                </View>
-              </PressableCard>
-            </Section>
-          </FadeIn>
-        )}
 
-        <FadeIn delay={160}>
-          <Section
-            label="Coming up soon!"
-            trailing={
-              <Pressable onPress={addMilestone} hitSlop={8}>
-                <Text style={[text.caption, { color: colors.accent }]}>+ Add</Text>
-              </Pressable>
-            }
-          >
-            <Card>
-              {upcoming.length === 0 ? (
-                <Text style={text.caption}>
-                  No dates marked yet. Add an anniversary or birthday to start the countdown.
-                </Text>
-              ) : (
-                upcoming.map((m, i) => {
-                  const c = countdownTo(m.next, now);
-                  return (
-                    <AppPressable key={m.id} onPress={() => router.push('/milestones')}>
-                      <View style={[styles.rowBetween, i > 0 && styles.rowTopBorder]}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={text.subtitle}>{m.title}</Text>
-                          <Text style={text.caption}>{formatDay(m.next.toISOString())}</Text>
-                        </View>
-                        <Text style={styles.upcomingDays}>{c.days === 0 ? 'today ♥' : `${c.days}d`}</Text>
-                      </View>
-                    </AppPressable>
-                  );
-                })
-              )}
-            </Card>
-          </Section>
-        </FadeIn>
-
-        {data.pinnedNote && (
-          <FadeIn delay={240}>
-            <Section label="Pinned on your wall">
-              <PressableCard onPress={() => router.push('/timeline')}>
-                <Text style={text.bodySerif} numberOfLines={3}>
-                  {data.pinnedNote.body}
-                </Text>
-                <Text style={[text.caption, { marginTop: sp.sm }]}>{data.pinnedNote.author_name} ✦</Text>
-              </PressableCard>
-            </Section>
-          </FadeIn>
-        )}
-
-        {data.resurfaced && (
-          <FadeIn delay={280}>
-            <Section label={data.resurfaced.tag}>
-              <PressableCard onPress={() => router.push('/timeline')}>
-                <View style={{ flexDirection: 'row', gap: sp.base, alignItems: 'center' }}>
-                  {data.resurfaced.thumb_data && (
-                    <Image source={{ uri: data.resurfaced.thumb_data }} style={styles.resurfacedPhoto} contentFit="cover" />
-                  )}
-                  <View style={{ flex: 1 }}>
-                    <Text style={text.bodySerif} numberOfLines={3}>
-                      {data.resurfaced.note}
-                    </Text>
-                    <Text style={[text.caption, { marginTop: sp.xs }]}>{formatDay(data.resurfaced.memory_date)}</Text>
-                  </View>
-                </View>
-              </PressableCard>
-            </Section>
-          </FadeIn>
-        )}
+        {/* The pinned note card that used to sit here is gone. Pinned notes
+            float at the top of the Timeline in their own "Kept close" block,
+            which is one tap away and is where pinning already means something. */}
 
         {encryption && (
           <View style={styles.lockLine}>
@@ -777,54 +643,6 @@ export default function Home() {
         }}
       />
 
-      {/* The road map: where you have been, where you are, what lies ahead */}
-      <Sheet visible={levelsOpen} onClose={() => setLevelsOpen(false)} title="The whole road">
-        <Text style={[text.caption, { marginBottom: sp.lg }]}>
-          A winding road of places you pass through together. It moves as your life fills this place, and there is
-          no score and no hurry. Places you have passed are marked in gold.
-        </Text>
-        {LEVELS.map((c, i) => {
-          const n = i + 1;
-          const now = n === data.story.level;
-          const done = n < data.story.level;
-          return (
-            <View key={c.at} style={styles.chapterRow}>
-              <Text style={[styles.chapterNum, done && { color: colors.accent }, now && { color: colors.surfaceSealed }]}>
-                {done ? '✦' : now ? '♥' : '·'}
-              </Text>
-              <Text
-                style={[
-                  now ? text.subtitle : text.body,
-                  { flex: 1 },
-                  !done && !now && { color: colors.inkFaint },
-                ]}
-              >
-                {c.title}
-              </Text>
-              <Text style={[text.caption, { color: colors.inkFaint }]}>
-                {now ? 'you are here' : done ? 'passed through' : ''}
-              </Text>
-            </View>
-          );
-        })}
-      </Sheet>
-
-      {/* Road ceremony: shown once when the couple reaches a new place */}
-      <Sheet visible={!!levelReveal} onClose={() => setLevelReveal(null)} title="Somewhere new" sealed>
-        {levelReveal && (
-          <>
-            <Text style={styles.chapterSeal}>✦ ✦</Text>
-            <Text style={[text.micro, { color: colors.onSealed, textAlign: 'center' }]}>
-              The road has carried you to
-            </Text>
-            <Text style={styles.chapterTitle}>{levelReveal.levelTitle}</Text>
-            <Text style={[text.caption, { color: colors.onSealed, textAlign: 'center', marginTop: sp.md }]}>
-              {madeOfSummary(levelReveal)}
-            </Text>
-            <PrimaryButton inverted title="Keep walking" onPress={() => setLevelReveal(null)} style={{ marginTop: sp.xl }} />
-          </>
-        )}
-      </Sheet>
     </Screen>
   );
 }
@@ -894,51 +712,6 @@ function AgreementMeter({ agreement }: { agreement: { agreed: number; total: num
  * their picks. Two taps: pick your side, then guess theirs. Nothing shows until
  * both of you have played.
  */
-/**
- * Picture Night on Home.
- *
- * Two states by design. While a board is still live it is a sealed card, the
- * same grammar This-or-That's unplayed card uses. Once both of tonight's
- * mysteries are settled it collapses to a single quiet line: Home already
- * carries This-or-That and, on Sundays, the reflection card, and a third full
- * card competing for attention with nothing left to ask for is just clutter.
- */
-function PictureNightCard({ state }: { state: NonNullable<HomeData['pictureNight']> }) {
-  const router = useRouter();
-  const open = state.rounds.filter((r) => !r.solved && r.guesses < 7);
-
-  if (state.allDone) {
-    return (
-      <Pressable onPress={() => router.push('/picture-night')} style={styles.pnDone}>
-        <Clapperboard size={15} color={colors.accent} strokeWidth={1.75} />
-        <Text style={styles.pnDoneText}>
-          {state.solvedToday === 2
-            ? 'Both mysteries solved tonight ♥'
-            : state.solvedToday === 1
-              ? 'One mystery solved tonight ♥'
-              : "Tonight's mysteries got away"}
-        </Text>
-      </Pressable>
-    );
-  }
-
-  const started = state.rounds.some((r) => r.started);
-  return (
-    <Section label="Picture Night">
-      <PressableCard sealed onPress={() => router.push('/picture-night')}>
-        <Text style={styles.pnTitle}>
-          {open.length === 2 ? 'Two mystery movies tonight' : 'One mystery still open'}
-        </Text>
-        <Text style={styles.pnSub}>
-          {started
-            ? `Seven guesses between you. ${open.map((r) => `#${r.round} has ${7 - r.guesses} left`).join(', ')}.`
-            : 'Seven guesses, shared between the two of you. Work it out together.'}
-        </Text>
-      </PressableCard>
-    </Section>
-  );
-}
-
 function GameCard({
   state,
   partnerName,
@@ -1088,16 +861,6 @@ function GameCard({
   );
 }
 
-/** "A place made of 18 memories, 12 answered questions and 9 notes." No score, only things. */
-function madeOfSummary(story: StoryState): string {
-  const top = MADE_OF.map((s) => ({ ...s, n: story.counts[s.key] ?? 0 }))
-    .filter((s) => s.n > 0)
-    .sort((a, b) => b.n - a.n)
-    .slice(0, 3)
-    .map((s) => `${s.n} ${s.n === 1 ? s.one : s.many}`);
-  const list = top.length > 1 ? `${top.slice(0, -1).join(', ')} and ${top[top.length - 1]}` : top[0] ?? '';
-  return list ? `A place made of ${list}.` : 'A place you have made together.';
-}
 
 function daysUntilLabel(date: string): string {
   const d = daysSince(date) === 0 ? 0 : -daysSince(date);
@@ -1109,7 +872,7 @@ function daysUntilLabel(date: string): string {
       86_400_000
   );
   void d;
-  return diff <= 0 ? 'today ♥' : `${diff}d`;
+  return diff <= 0 ? 'today ♥︎' : `${diff}d`;
 }
 
 function AnswerSheet({
@@ -1207,7 +970,14 @@ function ReflectionCard({
       {photos.length > 0 && (
         <View style={styles.reflectionStrip}>
           {photos.map((g) => (
-            <Image key={g.id} source={{ uri: g.thumb_data! }} style={styles.reflectionStripPhoto} contentFit="cover" />
+            <RatioImage
+              key={g.id}
+              uri={g.thumb_data}
+              ratio={1}
+              recyclingKey={g.id}
+              style={styles.reflectionStripPhoto}
+              event="home-recap-strip"
+            />
           ))}
         </View>
       )}
@@ -1245,18 +1015,6 @@ function ReflectionCard({
 }
 
 const styles = StyleSheet.create({
-  // Picture Night's Home card. The collapsed state is a single row, not a
-  // Card, so a settled night takes a line instead of a block.
-  pnTitle: { ...text.subtitle, color: colors.onSealed, marginBottom: sp.xs },
-  pnSub: { ...text.caption, color: colors.onSealed, opacity: 0.8 },
-  pnDone: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: sp.sm,
-    paddingVertical: sp.sm,
-  },
-  pnDoneText: { ...text.caption, color: colors.inkMuted },
-
   body: {
     padding: sp.xl,
     paddingBottom: sp.huge,
@@ -1301,30 +1059,21 @@ const styles = StyleSheet.create({
     color: colors.surfaceSealed,
   },
   // The winding road: passed places gold, a heart where you two stand.
-  pathTrack: {
-    flexDirection: 'row',
+  // The Book's week on Home: seven slots, the empty ones visible. Filled is
+  // the sealed oxblood, never a tick or a flame; this is a book, and a quiet
+  // day is a blank page rather than a miss.
+  bookWeek: { flexDirection: 'row', gap: sp.xs },
+  bookDay: {
+    flex: 1,
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: sp.base,
-    paddingHorizontal: sp.xs,
-  },
-  pathDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
+    paddingVertical: sp.sm,
+    borderRadius: radius.sm,
     borderWidth: 1,
-    borderColor: colors.inkFaint,
-    backgroundColor: colors.surfaceRaised,
+    borderColor: colors.hairline,
   },
-  pathDotPassed: {
-    backgroundColor: colors.accent,
-    borderColor: colors.accent,
-  },
-  pathHere: {
-    fontSize: 16,
-    lineHeight: 18,
-    color: colors.surfaceSealed,
-  },
+  bookDayFull: { backgroundColor: colors.surfaceSealed, borderColor: colors.surfaceSealed },
+  bookDayText: { ...text.micro, color: colors.inkFaint },
+  bookDayTextFull: { color: colors.onSealed },
   storyBreakdown: {
     marginTop: sp.base,
     paddingTop: sp.md,
@@ -1564,12 +1313,6 @@ const styles = StyleSheet.create({
     maxWidth: 620,
     alignSelf: 'center',
   },
-  countdownGlyphs: {
-    color: colors.accent,
-    fontSize: 13,
-    letterSpacing: 4,
-    marginBottom: sp.sm,
-  },
   countdownHeadline: {
     ...text.subtitle,
     textAlign: 'center',
@@ -1615,10 +1358,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // The photo IS the card here, not an 84px square beside some text, but it
+  // sits inside the card's padding with a uniform radius. See RatioImage and
+  // the Timeline's `photo` style: the edge-to-edge version of this (negative
+  // margins, top-only corners) does not render on Android.
   resurfacedPhoto: {
-    width: 84,
-    height: 84,
+    width: '100%',
+    marginBottom: sp.md,
     borderRadius: radius.sm,
+    overflow: 'hidden',
     backgroundColor: colors.blushSoft,
   },
   reflectionRule: {

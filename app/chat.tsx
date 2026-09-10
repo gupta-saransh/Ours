@@ -665,7 +665,7 @@ export default function Chat() {
     try {
       await api(`/api/messages/${m.id}`, { method: 'POST', body: { action: 'to-timeline' } });
       successHaptic();
-      toast.show('Saved to your timeline ♥');
+      toast.show('Saved to your timeline ♥︎');
     } catch {
       setAddedIds((s) => {
         const next = new Set(s);
@@ -735,7 +735,7 @@ export default function Chat() {
               : 'Just you two. The timer is off, so this all stays until one of you clears it.'}
           </Text>
           <Text style={styles.secretBannerFine}>
-            We cannot stop a screenshot though, so trust each other first ♥
+            We cannot stop a screenshot though, so trust each other first ♥︎
           </Text>
         </View>
       )}

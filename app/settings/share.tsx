@@ -58,7 +58,7 @@ export default function ShareSettings() {
           </AppPressable>
           {referral && referral.joined > 0 && (
             <Text style={[text.caption, { marginTop: sp.sm, textAlign: 'center' }]}>
-              {referral.joined === 1 ? 'One friend joined through you ♥' : `${referral.joined} friends joined through you ♥`}
+              {referral.joined === 1 ? 'One friend joined through you ♥︎' : `${referral.joined} friends joined through you ♥︎`}
             </Text>
           )}
         </Card>

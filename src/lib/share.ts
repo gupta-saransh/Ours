@@ -70,6 +70,6 @@ export function inviteLink(code: string): string {
 
 export function inviteMessage(fromName?: string | null): string {
   return fromName
-    ? `${fromName} started a little space for the two of you on Ribbon. Come be the other half ♥`
-    : 'Come be the other half of our little space on Ribbon ♥';
+    ? `${fromName} started a little space for the two of you on Ribbon. Come be the other half ♥︎`
+    : 'Come be the other half of our little space on Ribbon ♥︎';
 }

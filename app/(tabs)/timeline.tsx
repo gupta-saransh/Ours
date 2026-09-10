@@ -14,7 +14,6 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import {
@@ -41,7 +40,6 @@ import {
   Empty,
   ErrorState,
   FormError,
-  IconButton,
   PrimaryButton,
   Screen,
   SecondaryButton,
@@ -53,8 +51,10 @@ import { Avatar } from '@/components/Avatar';
 import { EmojiPicker } from '@/components/EmojiPicker';
 import { LockBadge } from '@/components/LockBadge';
 import { MemoryComments } from '@/components/MemoryComments';
+import { RatioImage } from '@/components/RatioImage';
 import { colors, radius, sp, text } from '@/theme';
 import { formatDay, parseTimestamp } from '@/lib/format';
+import { clampViewerRatio } from '@/lib/photoRatio';
 import { useComposeParam } from '@/lib/useComposeParam';
 import { momentTarget } from '@/lib/momentTarget';
 
@@ -146,12 +146,6 @@ function relativeTime(iso: string): string {
   return formatDay(iso);
 }
 
-/** Deterministic tiny tilt per note, so notes still read as pinned paper. */
-function tiltFor(id: string): string {
-  const n = (id.charCodeAt(0) + id.charCodeAt(id.length - 1)) % 5;
-  return `${(n - 2) * 0.4}deg`;
-}
-
 export default function Timeline() {
   const { user, partner } = useAuth();
   // Any author who is not you is your partner, so their nickname (already baked
@@ -182,6 +176,10 @@ export default function Timeline() {
   // `kind` to disambiguate any more: any compose request opens the one
   // composer, undated (today).
   useComposeParam(() => setComposer({ date: null }));
+
+  const linkParams = useLocalSearchParams<{ open?: string; t?: string }>();
+  const openedLinkRef = useRef<string | null>(null);
+  const listRef = useRef<FlatList<Entry> | null>(null);
 
   const load = useCallback(async () => {
     setFailed(false);
@@ -282,7 +280,7 @@ export default function Timeline() {
    * Everything that belongs to the selected calendar day, newest first. Uses
    * the same "day it is about" rule as the feed (memory_date for photos,
    * created_at for notes) so the list under the calendar always agrees with
-   * the ♥ on the cell above it. Pinned notes are INCLUDED here, unlike in the
+   * the ♥︎ on the cell above it. Pinned notes are INCLUDED here, unlike in the
    * feed: the question this panel answers is "what is from this day", and a
    * pinned note is still from its day.
    */
@@ -386,6 +384,77 @@ export default function Timeline() {
     }
   };
 
+  /**
+   * Deep link to ONE memory, e.g. Home's "on this day" card, as
+   * `/timeline?open=<id>&t=<nonce>`. The nonce is what lets you tap the same
+   * card twice; an unchanged param would be swallowed.
+   *
+   * OPENING THE VIEWER IS NOT ENOUGH, which is what the first version got
+   * wrong. The viewer is a modal over the feed, so closing it dropped you at
+   * the TOP of the timeline while the photo you had just been looking at was
+   * a month further down: you tapped a specific memory and landed nowhere near
+   * it. So this also moves the screen to the thing you tapped, underneath the
+   * modal, before opening it: the feed segment, that memory's day selected in
+   * the calendar, and the feed scrolled to its row. Close the viewer and the
+   * photo is right there.
+   *
+   * If the id is not in the loaded feed (older than its 400-row window) it
+   * does nothing and you simply land on the timeline, the old behaviour.
+   */
+  useEffect(() => {
+    const id = typeof linkParams.open === 'string' ? linkParams.open : null;
+    if (!id || !memories) return;
+    const token = `${id}:${typeof linkParams.t === 'string' ? linkParams.t : ''}`;
+    if (openedLinkRef.current === token) return;
+    const found = memories.find((m) => m.id === id);
+    if (!found) return;
+    openedLinkRef.current = token;
+
+    setView('timeline');
+    setSelectedDay(found.memory_date);
+    const index = feed.findIndex((e) => e.type === 'memory' && e.memory.id === id);
+    if (index >= 0) {
+      // One frame, so the list has rendered under the new segment before it is
+      // asked to scroll. viewPosition centers the card rather than jamming it
+      // against the top edge under the header.
+      requestAnimationFrame(() => {
+        try {
+          listRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0.3 });
+        } catch {
+          // A not-yet-measured row throws; onScrollToIndexFailed handles it.
+        }
+      });
+    }
+    openMemory(found);
+    // openMemory is recreated each render; the ref guard is what keeps this
+    // from reopening the viewer on every one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkParams.open, linkParams.t, memories, feed]);
+
+  /**
+   * Feed rows are wildly different heights (a portrait photo against a one-line
+   * note), so a row far down the list has not been measured yet and
+   * scrollToIndex throws rather than scrolling. The standard recovery: jump to
+   * the average-height estimate the list itself offers, which renders the rows
+   * around it, then ask again.
+   */
+  const onScrollToIndexFailed = useCallback(
+    (info: { index: number; averageItemLength: number }) => {
+      listRef.current?.scrollToOffset({
+        offset: info.averageItemLength * info.index,
+        animated: false,
+      });
+      setTimeout(() => {
+        try {
+          listRef.current?.scrollToIndex({ index: info.index, animated: false, viewPosition: 0.3 });
+        } catch {
+          // Still unmeasured. The offset jump above already put them close.
+        }
+      }, 80);
+    },
+    []
+  );
+
   const toggleThread = (id: string) => {
     tapHaptic();
     setOpenThreads((prev) => {
@@ -453,10 +522,7 @@ export default function Timeline() {
 
     const lovedByPartner = item.hearts > (item.hearted_by_me ? 1 : 0);
     return (
-      <Card
-        key={keyed ? item.id : undefined}
-        style={[styles.note, item.pinned ? styles.notePinned : { transform: [{ rotate: tiltFor(item.id) }] }]}
-      >
+      <Card key={keyed ? item.id : undefined} style={[styles.note, item.pinned && styles.notePinned]}>
         {item.pinned ? <Text style={styles.pinMark}>✦</Text> : null}
         {item.sealed && mine ? (
           <View style={styles.sealedTag}>
@@ -488,12 +554,12 @@ export default function Timeline() {
             )}
             {mine ? (
               lovedByPartner ? (
-                <Text style={[text.caption, { color: colors.surfaceSealed, fontWeight: '600' }]}>♥ Loved</Text>
+                <Text style={[text.caption, { color: colors.surfaceSealed, fontWeight: '600' }]}>♥︎ Loved</Text>
               ) : null
             ) : (
               <Pressable onPress={() => toggleNoteHeart(item)} hitSlop={8} style={styles.heartButton}>
                 <Text style={[styles.heartGlyph, item.hearted_by_me && { color: colors.surfaceSealed }]}>
-                  {item.hearted_by_me ? '♥' : '♡'}
+                  {item.hearted_by_me ? '♥︎' : '♡'}
                 </Text>
               </Pressable>
             )}
@@ -621,6 +687,7 @@ export default function Timeline() {
           </ScrollView>
           <View style={styles.wideRight}>
             <FlatList
+              ref={listRef}
               data={feed}
               keyExtractor={(e) => e.key}
               contentContainerStyle={styles.wideList}
@@ -628,6 +695,7 @@ export default function Timeline() {
               ListEmptyComponent={emptyState}
               renderItem={renderEntry}
               keyboardShouldPersistTaps="handled"
+              onScrollToIndexFailed={onScrollToIndexFailed}
             />
           </View>
           {overlays}
@@ -666,6 +734,7 @@ export default function Timeline() {
           keyboardVerticalOffset={90}
         >
           <FlatList
+            ref={listRef}
             data={feed}
             keyExtractor={(e) => e.key}
             contentContainerStyle={styles.list}
@@ -673,6 +742,7 @@ export default function Timeline() {
             ListEmptyComponent={emptyState}
             renderItem={renderEntry}
             keyboardShouldPersistTaps="handled"
+            onScrollToIndexFailed={onScrollToIndexFailed}
           />
         </KeyboardAvoidingView>
       )}
@@ -854,7 +924,7 @@ function MomentComposer({
 
       {thumb && (
         <View style={styles.photoWrap}>
-          <Image source={{ uri: thumb }} style={styles.photoPreview} contentFit="cover" />
+          <RatioImage uri={thumb} ratio={16 / 10} style={styles.photoPreview} event="composer-preview" />
           <Pressable
             onPress={() => {
               setPhoto(null);
@@ -928,7 +998,7 @@ function MomentComposer({
           </Pressable>
         </View>
         <AppPressable onPress={send} disabled={!canSend} style={[styles.send, !canSend && { opacity: 0.5 }]}>
-          <Text style={{ color: colors.onSealed, fontSize: 18 }}>♥</Text>
+          <Text style={{ color: colors.onSealed, fontSize: 18 }}>♥︎</Text>
         </AppPressable>
       </View>
 
@@ -999,10 +1069,14 @@ function MemoryCard({
           <Text style={[text.micro, { color: colors.accent }]}>Sealed until {formatDay(memory.sealed_until!)}</Text>
         </View>
       )}
-      <MemoryImage memory={memory} onPress={onOpen} />
-      <Pressable onPress={onOpen}>
-        <Text style={styles.note}>{memory.note}</Text>
-      </Pressable>
+      {/* bleedTop only when nothing sits above it, or the photo would ride up
+          over the sealed tag. */}
+      <MemoryImage memory={memory} onPress={onOpen} bleedTop={!(memory.sealed && mine)} />
+      {memory.note ? (
+        <Pressable onPress={onOpen}>
+          <Text style={styles.note}>{memory.note}</Text>
+        </Pressable>
+      ) : null}
       <View style={styles.memoryFooter}>
         <Text style={text.caption}>{mine ? 'You' : partnerName ?? memory.author_name}</Text>
         <View style={styles.footerActions}>
@@ -1016,7 +1090,7 @@ function MemoryCard({
           </Pressable>
           <Pressable onPress={onHeart} hitSlop={8} style={styles.heartButton}>
             <Text style={[styles.heartGlyph, memory.hearted_by_me && { color: colors.surfaceSealed }]}>
-              {memory.hearted_by_me ? '♥' : '♡'}
+              {memory.hearted_by_me ? '♥︎' : '♡'}
             </Text>
             {memory.hearts > 0 && <Text style={[text.caption, { fontWeight: '600' }]}>{memory.hearts}</Text>}
           </Pressable>
@@ -1031,7 +1105,15 @@ function MemoryCard({
  * Shows the thumbnail. Memories saved before thumbnails existed have only the
  * full photo, so those fetch it on demand instead of rendering blank.
  */
-function MemoryImage({ memory, onPress }: { memory: Memory; onPress: () => void }) {
+function MemoryImage({
+  memory,
+  onPress,
+  bleedTop = true,
+}: {
+  memory: Memory;
+  onPress: () => void;
+  bleedTop?: boolean;
+}) {
   const [src, setSrc] = useState<string | null>(memory.thumb_data);
 
   useEffect(() => {
@@ -1046,19 +1128,13 @@ function MemoryImage({ memory, onPress }: { memory: Memory; onPress: () => void 
   if (!memory.has_photo && !memory.thumb_data) return null;
   return (
     <Pressable onPress={onPress}>
-      {src ? (
-        <Image source={{ uri: src }} style={styles.photo} contentFit="cover" transition={150} />
-      ) : (
-        <View style={[styles.photo, styles.photoLoading]}>
-          <ActivityIndicator size="small" color={colors.accent} />
-        </View>
-      )}
+      <RatioImage uri={src} recyclingKey={memory.id} style={styles.photo} event="timeline" />
     </Pressable>
   );
 }
 
 /**
- * Month grid. Days holding a memory or a note show a ♥ instead of their
+ * Month grid. Days holding a memory or a note show a ♥︎ instead of their
  * number, and tapping one SELECTS it: the day's entries are listed below the
  * calendar rather than the tap opening a composer. Adding to a day is the
  * "+ Add to this day" action in that panel.
@@ -1136,7 +1212,7 @@ function TimelineCalendar({
               ]}
             >
               {has ? (
-                <Text style={[styles.cellHeart, isSelected && { color: colors.onSealed }]}>♥</Text>
+                <Text style={[styles.cellHeart, isSelected && { color: colors.onSealed }]}>♥︎</Text>
               ) : (
                 <Text
                   style={[
@@ -1154,7 +1230,7 @@ function TimelineCalendar({
         })}
       </View>
       <Text style={[text.caption, { textAlign: 'center', marginTop: sp.sm }]}>
-        Tap a day to see what is from it. ♥ marks the days you already have.
+        Tap a day to see what is from it. ♥︎ marks the days you already have.
       </Text>
     </Card>
   );
@@ -1224,6 +1300,11 @@ function RevealViewer({
         {/* Tap the dark area around the content to close (cancels a pending
             confirm first). The content sits above this in the scroll view. */}
         <Pressable style={StyleSheet.absoluteFill} onPress={onBackdrop} />
+        {/* Close floats over the photo rather than sitting in a chrome bar
+            above it, so the picture starts at the top of the screen. */}
+        <Pressable onPress={onClose} hitSlop={12} style={styles.viewerClose}>
+          <X size={20} color={colors.onSealed} strokeWidth={2} />
+        </Pressable>
         <ScrollView
           style={styles.viewerScroll}
           contentContainerStyle={styles.viewerScrollContent}
@@ -1231,41 +1312,43 @@ function RevealViewer({
           keyboardShouldPersistTaps="handled"
         >
           <View style={styles.viewerBody}>
-            <View style={styles.viewerBar}>
-              <IconButton onPress={onClose}>
-                <X size={20} color={colors.onSealed} strokeWidth={1.75} />
-              </IconButton>
-              <View style={{ flex: 1 }} />
+            {isReveal && <Text style={styles.viewerSeal}>✦ ✦</Text>}
+            {memory.has_photo ? (
+              <RatioImage
+                uri={photo ?? memory.thumb_data}
+                clamp={clampViewerRatio}
+                contentFit="contain"
+                style={styles.viewerPhotoFrame}
+                event="memory-viewer"
+              />
+            ) : null}
+            {memory.note ? <Text style={styles.viewerNote}>{memory.note}</Text> : null}
+            <View style={styles.viewerMetaRow}>
+              <Text style={styles.viewerMeta}>
+                {memory.author_id === myId ? memory.author_name : partnerName ?? memory.author_name} ·{' '}
+                {formatDay(memory.memory_date)}
+                {memory.sealed_until ? ` · sealed ${formatDay(memory.created_at)}` : ''}
+              </Text>
+              {/* Delete lives down here beside the byline, not up in the corner
+                  where it used to sit level with the close button. Looking at a
+                  photo is the point of this screen; destroying it is not the
+                  second most important thing you can do on it. */}
               {deleting ? (
-                <ActivityIndicator size="small" color={colors.onSealed} />
+                <ActivityIndicator size="small" color={colors.onSealedFaint} />
               ) : confirming ? (
                 <View style={styles.confirmRow}>
                   <Text style={styles.confirmLabel}>Delete?</Text>
                   <SecondaryButton title="Yes, delete" destructive onPress={doDelete} style={styles.confirmButton} />
                 </View>
               ) : (
-                <IconButton onPress={() => setConfirming(true)}>
-                  <Trash2 size={20} color={colors.onSealed} strokeWidth={1.75} />
-                </IconButton>
+                <Pressable onPress={() => setConfirming(true)} hitSlop={10}>
+                  <Trash2 size={17} color={colors.onSealedFaint} strokeWidth={1.75} />
+                </Pressable>
               )}
             </View>
-            {isReveal && <Text style={styles.viewerSeal}>✦ ✦</Text>}
-            {memory.has_photo ? (
-              photo ? (
-                <Image source={{ uri: photo }} style={styles.viewerPhoto} contentFit="contain" transition={150} />
-              ) : memory.thumb_data ? (
-                <Image source={{ uri: memory.thumb_data }} style={styles.viewerPhoto} contentFit="contain" />
-              ) : (
-                <ActivityIndicator size="small" color={colors.onSealed} />
-              )
-            ) : null}
-            <Text style={styles.viewerNote}>{memory.note}</Text>
-            <Text style={styles.viewerMeta}>
-              {memory.author_id === myId ? memory.author_name : partnerName ?? memory.author_name} ·{' '}
-              {formatDay(memory.memory_date)}
-              {memory.sealed_until ? ` · sealed ${formatDay(memory.created_at)}` : ''}
-            </Text>
-            <MemoryComments memoryId={memory.id} myId={myId} />
+            <View style={styles.viewerComments}>
+              <MemoryComments memoryId={memory.id} myId={myId} />
+            </View>
           </View>
         </ScrollView>
       </View>
@@ -1366,7 +1449,11 @@ const styles = StyleSheet.create({
     gap: sp.md,
   },
   dayPanelAdd: { ...text.caption, color: colors.accent, fontWeight: '600' },
-  memory: { marginBottom: sp.lg },
+  // overflow hidden is the card's own backstop for the bleeding photo frame:
+  // the frame's negative margins are meant to land exactly on the card's inner
+  // edge, and this guarantees a rounding error can never show as a photo
+  // hanging over the border.
+  memory: { marginBottom: sp.lg, overflow: 'hidden' },
   note: {
     ...text.bodySerif,
     fontSize: 17,
@@ -1388,13 +1475,23 @@ const styles = StyleSheet.create({
     gap: sp.xs,
     marginBottom: sp.sm,
   },
+  // The photo keeps its own shape (RatioImage measures it) but sits INSIDE the
+  // card's padding with a plain uniform radius, which is the geometry chat
+  // photos already use and the only geometry proven to render on the Android
+  // New Architecture build.
+  //
+  // An edge-to-edge bleed was tried here twice (negative margins to cancel the
+  // card's padding, `overflow: 'hidden'` and top-only corners to clip it) and
+  // broke the feed on device both times while looking right on web. It is a
+  // better look and it is not worth a third attempt until photos are confirmed
+  // rendering; if it comes back, it must be verified on Android first.
   photo: {
     width: '100%',
-    aspectRatio: 16 / 10,
+    marginBottom: sp.sm,
     borderRadius: radius.sm,
+    overflow: 'hidden',
     backgroundColor: colors.blushSoft,
   },
-  photoLoading: { alignItems: 'center', justifyContent: 'center' },
   memoryFooter: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1405,7 +1502,7 @@ const styles = StyleSheet.create({
   commentButton: { flexDirection: 'row', alignItems: 'center', gap: sp.xs },
   heartButton: { flexDirection: 'row', alignItems: 'center', gap: sp.xs },
   heartGlyph: { fontSize: 19, color: colors.inkMuted },
-  photoPreview: { width: '100%', aspectRatio: 16 / 10 },
+  photoPreview: { width: '100%' },
   triggerBlock: { marginBottom: sp.xl },
   triggerCard: {
     flexDirection: 'row',
@@ -1549,44 +1646,64 @@ const styles = StyleSheet.create({
   viewerScrollContent: {
     flexGrow: 1,
     justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: sp.xl,
-    paddingVertical: sp.xl,
+    // No horizontal padding: the photo runs to the edges of the column, the
+    // way a photo does in every viewer worth copying. The text under it gets
+    // its own padding instead, so words never touch the edge.
+    paddingVertical: sp.xxl,
   },
-  viewerBody: { width: '100%', alignItems: 'center' },
-  viewerBar: {
-    width: '100%',
-    minHeight: 40,
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
+  viewerBody: { width: '100%' },
+  // Floats over the top-left corner of the photo. Its own scrim disc keeps it
+  // legible against a bright picture.
+  viewerClose: {
+    position: 'absolute',
+    top: sp.xl,
+    left: sp.base,
+    zIndex: 2,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
-    marginBottom: sp.sm,
+    justifyContent: 'center',
+    backgroundColor: colors.sealedRaisedStrong,
   },
   confirmRow: { flexDirection: 'row', alignItems: 'center', gap: sp.md },
   confirmLabel: { ...text.caption, color: colors.onSealed },
   confirmButton: {
-    height: 40,
-    paddingHorizontal: sp.base,
-    borderColor: 'rgba(249, 239, 220, 0.5)',
+    height: 36,
+    paddingHorizontal: sp.md,
+    borderColor: colors.sealedHairline,
   },
   viewerSeal: {
     fontSize: 24,
     color: colors.accent,
+    textAlign: 'center',
     marginBottom: sp.lg,
     letterSpacing: 12,
   },
-  viewerPhoto: { width: '100%', aspectRatio: 4 / 3, borderRadius: radius.md },
+  // aspectRatio comes from the photo itself (see clampViewerRatio); the image
+  // is absolutely filled inside and `contain`ed, so the frame is exactly the
+  // picture's own shape with nothing letterboxed around it.
+  viewerPhotoFrame: { width: '100%', backgroundColor: colors.sealedDeep },
+  // Left-aligned, like a caption under a photo. Centered serif on a dark
+  // ground read as an inscription rather than something someone typed.
   viewerNote: {
     ...text.bodySerif,
     fontSize: 18,
     lineHeight: 28,
     color: colors.onSealed,
-    textAlign: 'center',
     marginTop: sp.lg,
+    paddingHorizontal: sp.lg,
   },
-  viewerMeta: {
-    ...text.caption,
-    color: 'rgba(249, 239, 220, 0.65)',
-    marginTop: sp.sm,
+  viewerMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: sp.md,
+    marginTop: sp.md,
+    paddingHorizontal: sp.lg,
   },
+  viewerMeta: { ...text.caption, color: colors.onSealedFaint, flexShrink: 1 },
+  // The photo runs edge to edge, so everything made of words gets the padding
+  // back individually.
+  viewerComments: { paddingHorizontal: sp.lg },
 });

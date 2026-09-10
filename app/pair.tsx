@@ -68,7 +68,7 @@ export default function Pair() {
     if (!couple) return;
     const outcome = await shareOrCopy(inviteMessage(user?.display_name), inviteLink(couple.invite_code));
     if (outcome === 'copied') {
-      setShared('Invite copied. Paste it to them ♥');
+      setShared('Invite copied. Paste it to them ♥︎');
       setTimeout(() => setShared(null), 3000);
     }
   };
@@ -78,7 +78,7 @@ export default function Pair() {
       <ScrollView contentContainerStyle={styles.body}>
         {partner ? (
           <>
-            <Text style={[text.display, { marginBottom: sp.md }]}>You two are linked ♥</Text>
+            <Text style={[text.display, { marginBottom: sp.md }]}>You two are linked ♥︎</Text>
             <Text style={[text.bodySerif, { color: colors.inkMuted, marginBottom: sp.xxl }]}>
               {user?.display_name} and {partner.display_name}, one private space.
             </Text>
