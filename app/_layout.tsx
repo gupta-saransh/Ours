@@ -15,6 +15,7 @@ import { ToastProvider } from '@/lib/toast';
 import { registerServiceWorker } from '@/lib/push-web';
 import { installGlobalLogging } from '@/lib/log';
 import { captureInstallPrompt } from '@/lib/install';
+import { requestPersistentStorage } from '@/lib/storage';
 import { colors } from '@/theme';
 
 export default function RootLayout() {
@@ -32,6 +33,9 @@ export default function RootLayout() {
     installGlobalLogging();
     // Must be early: the browser's install offer fires soon after load, once.
     captureInstallPrompt();
+    // Ask the browser not to evict the session token. See its doc comment:
+    // eviction is indistinguishable from a logout to the person it happens to.
+    void requestPersistentStorage();
     registerServiceWorker();
   }, []);
 

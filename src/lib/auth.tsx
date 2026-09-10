@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Platform } from 'react-native';
-import { api, setAuthToken, setUnauthorizedHandler } from './api';
-import { loadToken, saveToken } from './storage';
+import { api, ApiError, setAuthToken, setUnauthorizedHandler } from './api';
+import { loadAuthSnapshot, loadToken, saveAuthSnapshot, saveToken } from './storage';
 import { claimSession, clearStashedSession, stashSession } from './handoff';
 import { releaseWebPushForSignOut } from './push-web';
 import { logEvent } from './log';
@@ -34,6 +34,28 @@ export interface Partner {
 }
 
 type Status = 'loading' | 'signedOut' | 'signedIn';
+
+/** The `/api/auth/me` payload, also what gets cached for the next cold launch. */
+interface MeResponse {
+  user: User;
+  couple: Couple | null;
+  partner: Partner | null;
+  encryption?: boolean;
+  encryptionCode?: string | null;
+  needsOnboarding?: boolean;
+}
+
+/**
+ * Is this failure the session actually ending?
+ *
+ * Used ONLY on `/api/auth/me`, where any 401 is definitive because that
+ * endpoint takes no second credential, so it needs no `session_invalid` tag
+ * and keeps working against a server deployed before that tag existed.
+ * Everywhere else the tag is what decides, since the secret-chat grant answers
+ * 401 on its own routine 15-minute expiry. Critically, a network error is
+ * NEVER this: it means we could not ask, not that the answer was no.
+ */
+const sessionIsGone = (err: unknown): boolean => err instanceof ApiError && err.status === 401;
 
 interface AuthContextValue {
   status: Status;
@@ -103,20 +125,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setEncryption(false);
     setEncryptionCode(null);
     setNeedsOnboarding(false);
+    // The cached account goes with the token, always. Leaving it behind would
+    // let the next launch open as somebody who is no longer signed in.
+    await saveAuthSnapshot(null);
     // Never leave the install hand-off key behind after a sign-out.
     await clearStashedSession();
     setStatus('signedOut');
   }, []);
 
-  const refresh = useCallback(async () => {
-    const data = await api<{
-      user: User;
-      couple: Couple | null;
-      partner: Partner | null;
-      encryption?: boolean;
-      encryptionCode?: string | null;
-      needsOnboarding?: boolean;
-    }>('/api/auth/me');
+  const applyMe = useCallback((data: MeResponse, fromCache = false) => {
     setUser(data.user);
     setCouple(data.couple);
     setPartner(data.partner);
@@ -125,6 +142,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Absent (pre-v17 server) means "already onboarded": never trap an existing
     // account in the first-run flow.
     setNeedsOnboarding(!!data.needsOnboarding);
+    // Cached data is by definition what this device already rendered under, so
+    // there is nothing to switch to and a reload here would fire on every cold
+    // launch. The live refresh right behind it owns the theme handover.
+    if (fromCache) return;
     // The couple's shared preset bakes into module-scope styles at bundle
     // evaluation, so a look either partner chose (on any device) applies here
     // via one reload on the next app load.
@@ -136,6 +157,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (Platform.OS === 'web' && typeof window !== 'undefined') window.location.reload();
     }
   }, []);
+
+  const refresh = useCallback(async () => {
+    const data = await api<MeResponse>('/api/auth/me');
+    applyMe(data);
+    // Cache it for the next cold launch. Fire and forget: a storage failure
+    // costs a round trip later, it must never fail the refresh itself.
+    void saveAuthSnapshot(data);
+  }, [applyMe]);
 
   // The server can end this session while the app is open: a password change,
   // or someone signing in on another device, since it is one device at a time.
@@ -179,14 +208,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       setAuthToken(stored);
       setToken(stored);
+
+      // Open from the cached account when there is one. This is the fix for
+      // "I close the app and come back signed out": launching used to block on
+      // /api/auth/me and treat ANY failure as the end of the session, so a
+      // phone whose radio had not woken yet, or one bad second of signal,
+      // deleted the token for good. Now the network only ever CONFIRMS what is
+      // already on screen.
+      const cached = await loadAuthSnapshot<MeResponse>();
+      if (cached?.user) {
+        applyMe(cached, true);
+        setStatus('signedIn');
+        refresh().catch((err) => {
+          if (sessionIsGone(err)) void clearSession();
+        });
+        return;
+      }
+
       try {
         await refresh();
         setStatus('signedIn');
-      } catch {
-        await clearSession();
+      } catch (err) {
+        // Only a real 401 ends the session. Anything else (offline, a cold
+        // start, a 500) leaves the TOKEN ALONE and simply shows the sign-in
+        // screen for now, so the next launch with a working connection picks
+        // the session straight back up with nothing retyped.
+        if (sessionIsGone(err)) await clearSession();
+        else setStatus('signedOut');
       }
     })();
-  }, [refresh, clearSession]);
+  }, [refresh, clearSession, applyMe]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

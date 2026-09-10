@@ -36,7 +36,7 @@ vi.mock('./log', () => ({ log: vi.fn(), logContext: vi.fn(), errorFields: vi.fn(
 
 process.env.JWT_SECRET = 'test-secret-for-sessions';
 
-import { requireUser, signSession } from './auth';
+import { requireUser, SESSION_INVALID, signSession } from './auth';
 
 const BASE = { id: 'user-A', email: 'a@example.com', display_name: 'Ana', couple_id: 'couple-1', notifications_enabled: true };
 const req = (token: string) => ({ headers: { authorization: `Bearer ${token}` } }) as any;
@@ -119,5 +119,75 @@ describe('signSession', () => {
     const decoded = jwt.decode(token) as { iat: number; sub: string };
     expect(issuedAt).toBe(decoded.iat);
     expect(decoded.sub).toBe('user-A');
+  });
+});
+
+/**
+ * Every 401 requireUser throws is tagged `session_invalid`, and NOTHING ELSE
+ * may be.
+ *
+ * This is the guard for a real sign-out bug. The client signs people out the
+ * moment it sees a 401 carrying this code, so the code is what separates "your
+ * session is over" from "some other credential expired". The secret-chat
+ * unlock grant also answers 401, on a 15-minute timer, by design; before the
+ * tag existed that routine expiry signed people out of the entire app.
+ */
+describe('the session_invalid tag', () => {
+  const codeOf = async (token: string): Promise<string | undefined> => {
+    try {
+      await requireUser(req(token));
+      return '(no error)';
+    } catch (err) {
+      return (err as { code?: string }).code;
+    }
+  };
+
+  it('tags a token issued before a sign-in on another device', async () => {
+    h.columns = new Set([...Object.keys(BASE), 'password_changed_at', 'sessions_valid_from']);
+    const { token } = signSession('user-A');
+    h.row = {
+      ...BASE,
+      password_changed_at: null,
+      sessions_valid_from: new Date((Math.floor(Date.now() / 1000) + 60) * 1000).toISOString(),
+    };
+    expect(await codeOf(token)).toBe(SESSION_INVALID);
+  });
+
+  it('tags a token issued before a password change', async () => {
+    h.columns = new Set([...Object.keys(BASE), 'password_changed_at', 'sessions_valid_from']);
+    const { token } = signSession('user-A');
+    h.row = {
+      ...BASE,
+      password_changed_at: new Date((Math.floor(Date.now() / 1000) + 60) * 1000).toISOString(),
+      sessions_valid_from: null,
+    };
+    expect(await codeOf(token)).toBe(SESSION_INVALID);
+  });
+
+  it('tags a signature that does not verify', async () => {
+    expect(await codeOf(jwt.sign({}, 'a-different-secret', { subject: 'user-A' }))).toBe(SESSION_INVALID);
+  });
+
+  it('tags a missing Bearer header', async () => {
+    try {
+      await requireUser({ headers: {} } as any);
+      throw new Error('should have thrown');
+    } catch (err) {
+      expect((err as { status?: number }).status).toBe(401);
+      expect((err as { code?: string }).code).toBe(SESSION_INVALID);
+    }
+  });
+
+  it('does NOT tag the secret-chat grant, whose 401 is a routine expiry', async () => {
+    // The regression this whole mechanism exists for: an expired X-Secret-Token
+    // must never sign anyone out of the app. Asserted against the real module.
+    const { requireSecretSession } = await import('./secret-session');
+    try {
+      requireSecretSession({ headers: {} } as any, 'user-A');
+      throw new Error('should have thrown');
+    } catch (err) {
+      expect((err as { status?: number }).status).toBe(401);
+      expect((err as { code?: string }).code).toBeUndefined();
+    }
   });
 });

@@ -2,11 +2,20 @@ const BASE = process.env.EXPO_PUBLIC_API_URL || '';
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** The server's machine-readable tag, when it sent one. See SESSION_INVALID. */
+  code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
+
+/**
+ * The one server code that means this session is over. Mirrors
+ * SESSION_INVALID in api/_lib/auth.ts; keep the two strings in step.
+ */
+export const SESSION_INVALID = 'session_invalid';
 
 let authToken: string | null = null;
 export function setAuthToken(token: string | null) {
@@ -66,11 +75,21 @@ export async function api<T = any>(
   }
   if (!res.ok) {
     const message = data?.error ?? `Request failed (${res.status})`;
+    const code = typeof data?.code === 'string' ? data.code : undefined;
     reportFailure(path, method, res.status, message, Date.now() - startedAt);
-    // Only when we actually SENT a session: signing in with the wrong password
-    // is also a 401, and it must not be mistaken for a revoked session.
-    if (res.status === 401 && authToken) onUnauthorized?.(message);
-    throw new ApiError(res.status, message);
+    // TWO conditions, and both are load-bearing.
+    //
+    //  : signing in with the wrong password is also a 401, and that
+    //               must not read as a revoked session.
+    //       : the server tags only the 401s that are actually about the
+    //               SESSION. The secret-chat unlock grant answers 401 too, and
+    //               it expires every 15 minutes by design, so without this
+    //               check a grant quietly timing out signed people out of the
+    //               whole app. An older server sends no code, which means no
+    //               automatic sign-out rather than a wrong one: the safe way
+    //               round.
+    if (res.status === 401 && authToken && code === SESSION_INVALID) onUnauthorized?.(message);
+    throw new ApiError(res.status, message, code);
   }
   return data as T;
 }

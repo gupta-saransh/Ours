@@ -4,9 +4,24 @@ import { errorFields, flushLogs, log } from './log';
 
 export class HttpError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /**
+   * A machine-readable tag the client can branch on, echoed to the caller as
+   * `code`. It exists for exactly one distinction so far, and that distinction
+   * is load-bearing: **`session_invalid` means the SESSION is gone**, and only
+   * `requireUser` sets it.
+   *
+   * Not every 401 is about the session. `requireSecretGrant` also answers 401
+   * ("Locked") for a missing or expired `X-Secret-Token`, which is a SECOND,
+   * deliberately short-lived credential that expires every 15 minutes by
+   * design. The client signs people out on a revoked session, so without this
+   * tag a secret-chat grant simply timing out would sign you out of the whole
+   * app. Anything else that grows a second credential must stay untagged too.
+   */
+  code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -80,7 +95,7 @@ export function route(methods: string[], handler: Handler): Handler {
           // A 4xx is the API working as designed: record it, don't alarm.
           status = err.status;
           failure = { error: err.message };
-          res.status(err.status).json({ error: err.message });
+          res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
         } else {
           status = 500;
           failure = errorFields(err);

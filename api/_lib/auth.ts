@@ -26,6 +26,16 @@ function secret(): string {
   return s;
 }
 
+/**
+ * The tag on every 401 that means "this SESSION is over, sign in again".
+ *
+ * Only `requireUser` sets it, and that is the whole point: the client signs
+ * people out when it sees this code, so a 401 from any OTHER credential (the
+ * 15-minute secret-chat grant, the admin password) must never carry it, or a
+ * routine grant expiry would sign someone out of the entire app.
+ */
+export const SESSION_INVALID = 'session_invalid';
+
 export function signToken(userId: string): string {
   return jwt.sign({}, secret(), { subject: userId, expiresIn: '30d' });
 }
@@ -59,7 +69,7 @@ const USER_COLUMNS = 'id, email, display_name, couple_id, notifications_enabled'
 export async function requireUser(req: VercelRequest): Promise<SessionUser> {
   const header = req.headers.authorization ?? '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
-  if (!token) throw new HttpError(401, 'Not signed in');
+  if (!token) throw new HttpError(401, 'Not signed in', SESSION_INVALID);
   let userId: string;
   let issuedAt: number | undefined; // JWT `iat`, seconds since epoch
   try {
@@ -67,7 +77,7 @@ export async function requireUser(req: VercelRequest): Promise<SessionUser> {
     userId = typeof payload === 'string' ? '' : (payload.sub ?? '');
     issuedAt = typeof payload === 'string' ? undefined : payload.iat;
   } catch {
-    throw new HttpError(401, 'Session expired — please sign in again');
+    throw new HttpError(401, 'Session expired, please sign in again', SESSION_INVALID);
   }
 
   // Load the two revocation stamps alongside the row. Stateless 30-day JWTs
@@ -93,7 +103,7 @@ export async function requireUser(req: VercelRequest): Promise<SessionUser> {
       user = await one<SessionUser>(`SELECT ${USER_COLUMNS} FROM users WHERE id = $1`, [userId]);
     }
   }
-  if (!user) throw new HttpError(401, 'Account no longer exists');
+  if (!user) throw new HttpError(401, 'Account no longer exists', SESSION_INVALID);
 
   // A NULL stamp never revokes (every pre-change session survives). Compare in
   // whole seconds: `iat` has second granularity, so a token minted in the same
@@ -104,12 +114,12 @@ export async function requireUser(req: VercelRequest): Promise<SessionUser> {
     return Math.floor(new Date(stamp).getTime() / 1000) > issuedAt;
   };
   if (revokedBefore(user.password_changed_at)) {
-    throw new HttpError(401, 'Your password changed. Please sign in again.');
+    throw new HttpError(401, 'Your password changed. Please sign in again.', SESSION_INVALID);
   }
   // Deliberately its own message: being signed out because you signed in
   // somewhere else is not an error and should not read like one.
   if (revokedBefore(user.sessions_valid_from)) {
-    throw new HttpError(401, 'You signed in on another device.');
+    throw new HttpError(401, 'You signed in on another device.', SESSION_INVALID);
   }
 
   // Internal-only; never let either ride along into a response that echoes the user.
