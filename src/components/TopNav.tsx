@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { usePathname, useRouter } from 'expo-router';
-import { BellButton, NudgeButton, SettingsButton, ThumbKissButton } from './HeaderActions';
+import { BellButton, ChallengesButton, NudgeButton, SettingsButton } from './HeaderActions';
 import { RibbonWordmark } from './RibbonMark';
 import { colors, font, sp, text } from '@/theme';
 
@@ -40,7 +40,7 @@ export function TopNav() {
           <BellButton />
           <SettingsButton />
           <NudgeButton />
-          <ThumbKissButton />
+          <ChallengesButton />
         </View>
       </View>
     </View>

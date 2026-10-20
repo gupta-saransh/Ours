@@ -6,8 +6,10 @@ import {
   CalendarHeart,
   ChevronRight,
   Flame,
+  HeartHandshake,
   MessageCircleQuestion,
   Star,
+  Trophy,
 } from 'lucide-react-native';
 import { Card, ListRow, Screen, Section } from '@/components/kit';
 import { colors, sp, text } from '@/theme';
@@ -48,6 +50,29 @@ export default function Explore() {
               caption="One question a day, revealed once you both answer"
               trailing={chevron}
               onPress={() => router.push('/prompts')}
+            />
+            {/* Thumb Kiss lived beside Nudge on Home until Challenges took
+                that slot. This row is its permanent way in now; a feature
+                with no door is a feature nobody can use. */}
+            <ListRow
+              leading={icon(HeartHandshake)}
+              title="Thumb Kiss"
+              caption="Both hold the seal at the same moment, and feel it"
+              trailing={chevron}
+              onPress={() => router.push('/thumb-kiss')}
+              last
+            />
+          </Card>
+        </Section>
+
+        <Section label="Challenges">
+          <Card>
+            <ListRow
+              leading={icon(Trophy)}
+              title="Challenges"
+              caption="Weight Duel, and more to come. Take something on together"
+              trailing={chevron}
+              onPress={() => router.push('/challenges')}
               last
             />
           </Card>

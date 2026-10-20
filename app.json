@@ -42,7 +42,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Ribbon uses your photo library so you can add pictures to your shared memories."
+          "photosPermission": "Ribbon uses your photo library so you can add pictures to your shared memories.",
+          "cameraPermission": "Ribbon uses your camera for the photo of your scale that proves a Weight Duel weigh-in."
         }
       ],
       "expo-asset",

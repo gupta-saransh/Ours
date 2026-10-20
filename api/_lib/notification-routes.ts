@@ -21,6 +21,7 @@ const ROUTES: Record<NotificationKind, string> = {
   comment: '/timeline',
   game: '/',
   todo: '/todos',
+  duel: '/duel',
 };
 
 export function routeForKind(kind: string): string {

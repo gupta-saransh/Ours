@@ -1,0 +1,55 @@
+name: Weight Duel
+
+# Two jobs for Weight Duel, one workflow:
+#   - morning RESULTS (kind=duel-results): announces the newest settled week to
+#     both partners and ends a duel whose last week has settled. A week settles
+#     on Tuesday, because Sunday can still be logged on Monday.
+#   - evening REMINDER (kind=duel): anyone whose day has not counted yet
+#     (weigh-in + scale photo) gets one push. Deduped per day server-side.
+#
+# Same setup as the other reminder workflows (repo secrets APP_URL +
+# CRON_SECRET, matching CRON_SECRET in Vercel).
+#
+# GitHub cron is UTC.
+#   03:30 UTC =  9:00 AM IST  (results)
+#   14:30 UTC =  8:00 PM IST  (reminder)
+
+on:
+  schedule:
+    - cron: '30 3 * * *'
+    - cron: '30 14 * * *'
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: 'duel (evening reminder) or duel-results (morning results)'
+        required: true
+        default: duel
+        type: choice
+        options: [duel, duel-results]
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Weight Duel endpoint
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          KIND: ${{ github.event_name == 'workflow_dispatch' && inputs.kind || (github.event.schedule == '30 3 * * *' && 'duel-results' || 'duel') }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "APP_URL or CRON_SECRET secret is not set; skipping."
+            exit 0
+          fi
+          echo "kind=$KIND"
+          response=$(curl -sS -w '\n%{http_code}' -X POST \
+            "$APP_URL/api/cron/reminders?kind=$KIND" \
+            -H "Authorization: Bearer $CRON_SECRET")
+          status=$(echo "$response" | tail -n1)
+          body=$(echo "$response" | sed '$d')
+          echo "HTTP $status"
+          echo "$body"
+          if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
+            echo "::error::Weight Duel endpoint returned $status"
+            exit 1
+          fi

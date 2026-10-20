@@ -660,3 +660,88 @@ CREATE INDEX IF NOT EXISTS couple_prompts_offset ON couple_prompts (couple_id, p
 -- second ahead of the API cannot revoke the token the same request just
 -- minted and lock the account into a sign-in loop.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS sessions_valid_from TIMESTAMPTZ;
+
+-- ---------------------------------------------------------------------------
+-- v30: Challenges, starting with Weight Duel.
+--
+-- `challenges` is generic on purpose (kind = 'weight_duel' is the only one so
+-- far), so the Explore > Challenges list can grow without a new table each
+-- time. A duel is the two partners of a couple, nobody else.
+--
+--   status   pending (one partner started it, the other has not joined yet)
+--            -> active (both joined; start_date is the day the second joined)
+--            -> ended  (end_date passed, or either partner ended it early)
+--   end_date the timeline the two of you chose
+--   last_round_announced  the highest round already announced by the cron, so
+--            a re-run never repeats a "Week 3 goes to..." notification. Read it
+--            with ::INT4: CockroachDB's INT is INT8, which the pg driver hands
+--            back as a STRING (the bug that once broke the secret-chat timer).
+--   result   frozen when the duel ends ({wins, ties, champion}), so a past duel
+--            can be listed without re-scoring months of entries.
+CREATE TABLE IF NOT EXISTS challenges (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  couple_id UUID NOT NULL,
+  kind STRING NOT NULL,
+  status STRING NOT NULL DEFAULT 'pending',
+  created_by UUID NOT NULL,
+  start_date DATE,
+  end_date DATE NOT NULL,
+  ended_at TIMESTAMPTZ,
+  ended_by UUID,
+  last_round_announced INT NOT NULL DEFAULT 0,
+  result JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS challenges_couple ON challenges (couple_id, status);
+-- One open duel per couple. A partial unique index rather than a check in the
+-- route, so two partners tapping "Start" in the same second cannot open two.
+CREATE UNIQUE INDEX IF NOT EXISTS challenges_one_open ON challenges (couple_id, kind) WHERE status != 'ended';
+
+-- Each partner's side of a duel. Weights are health data, so start and target
+-- are envelope-encrypted like every other piece of couple content (`*_ct`, with
+-- the plaintext column left empty when encryption is on). share_weight is each
+-- person's own choice: off (the default) means the partner sees points, habits
+-- and the share of the journey, never a number and never the scale photo.
+CREATE TABLE IF NOT EXISTS duel_players (
+  challenge_id UUID NOT NULL,
+  user_id UUID NOT NULL,
+  couple_id UUID NOT NULL,
+  unit STRING NOT NULL DEFAULT 'kg',
+  start_kg STRING NOT NULL DEFAULT '',
+  start_kg_ct BYTEA,
+  target_kg STRING NOT NULL DEFAULT '',
+  target_kg_ct BYTEA,
+  share_weight BOOL NOT NULL DEFAULT false,
+  tz STRING,
+  last_reminded_date DATE,
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (challenge_id, user_id)
+);
+
+-- The daily log. Keyed to the PERSON and the day, not to a duel, so your
+-- history (and the Insights built on it) carries across one duel ending and
+-- the next beginning. A day only counts toward a duel with a weight AND its
+-- scale photo; the photo is stored like a memory photo (compressed on the
+-- phone, a full copy fetched on tap and a small thumbnail for lists). The note
+-- is private to its author, always, whatever share_weight says.
+CREATE TABLE IF NOT EXISTS duel_entries (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  couple_id UUID NOT NULL,
+  user_id UUID NOT NULL,
+  entry_date DATE NOT NULL,
+  weight_kg STRING,
+  weight_ct BYTEA,
+  photo_data STRING,
+  photo_thumb STRING,
+  ate BOOL,
+  moved BOOL,
+  slept BOOL,
+  intent BOOL,
+  mood INT2,
+  note STRING,
+  note_ct BYTEA,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (user_id, entry_date)
+);
+CREATE INDEX IF NOT EXISTS duel_entries_couple ON duel_entries (couple_id, entry_date);

@@ -13,3 +13,7 @@ expo-env.d.ts
 .env*
 output/*
 android/*
+
+# Standalone WeightDuel prototype, kept locally as reference while its logic
+# is ported into Ribbon's challenges. Never ship it with Ribbon.
+weightduel/

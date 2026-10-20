@@ -47,6 +47,8 @@ import thumbKiss from './_routes/thumb-kiss';
 import book from './_routes/book';
 import secretChat from './_routes/secret-chat';
 import secretCode from './_routes/secret-code';
+import duel from './_routes/duel';
+import duelEntry from './_routes/duel-entry';
 
 type Handler = (req: VercelRequest, res: VercelResponse) => Promise<void>;
 
@@ -121,6 +123,15 @@ const routes: Partial<Record<string, Handler>> = {
   'secret-chat/:id': secretChat,
   'secret-code': secretCode,
   'secret-code/unlock': secretCode,
+  // Weight Duel (Explore > Challenges). Exact sub-paths first; `duel/:id` is
+  // the full-size proof photo of one entry and only catches what is left.
+  duel,
+  'duel/join': duel,
+  'duel/settings': duel,
+  'duel/end': duel,
+  'duel/insights': duel,
+  'duel/entry': duelEntry,
+  'duel/:id': duelEntry,
 };
 
 function pathSegments(req: VercelRequest): string[] {

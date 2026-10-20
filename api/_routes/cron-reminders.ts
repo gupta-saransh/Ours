@@ -5,6 +5,9 @@ import { dueForCountdown, type MilestoneRow } from '../_lib/milestone-countdown'
 import { dueCoupleMilestones, type CoupleMilestoneRow } from '../_lib/couple-milestones';
 import { hasUnplayedRound, type AnswerRow } from '../_lib/game-rounds';
 import { notifyCouple } from '../_lib/notify';
+import { addDays, localDate } from '../_lib/duel-math';
+import { CHALLENGE_COLUMNS, DUEL, resultOf, snapshotFor, type ChallengeRow } from '../_lib/duel-store';
+import { tallyText } from './duel';
 import { errorFields, log } from '../_lib/log';
 import { route, HttpError } from '../_lib/respond';
 
@@ -45,6 +48,12 @@ import { route, HttpError } from '../_lib/respond';
  *                couples.created_at). Unlike the countdown push, these two write
  *                a bell row too (via notifyCouple), deduped by a stamp on the
  *                couple so a re-run never double-sends.
+ *   ?kind=duel   Weight Duel evening nudge: anyone in a running duel whose day
+ *                has not counted yet (weigh-in + scale photo, by their own
+ *                clock). Once a day, deduped by duel_players.last_reminded_date.
+ *   ?kind=duel-results  Weight Duel morning results: announces the newest
+ *                settled week to both partners (bell + push), and ends a duel
+ *                whose last week has settled, freezing its result.
  *
  * Writes no notification rows (a self-reminder should not crowd the bell) and
  * never reads couple content. Date reminders are intentionally generic (no
@@ -512,6 +521,173 @@ export default route(['POST', 'GET'], async (req, res) => {
       duration_ms: Date.now() - startedAt,
     };
     log(sent === 0 && recipients > 0 ? 'warn' : 'info', 'cron.summary', report);
+    res.status(200).json(report);
+    return;
+  }
+
+  if (kind === 'duel') {
+    // Evening nudge for Weight Duel: anyone in a running duel whose TODAY (by
+    // their own clock) has not counted yet. A self-reminder, so no bell row,
+    // like every other reminder here. last_reminded_date stops a re-run from
+    // sending twice in a day.
+    const players = await q<{
+      user_id: string;
+      challenge_id: string;
+      tz: string | null;
+      last_reminded_date: string | null;
+      start_date: string;
+      end_date: string;
+      notifications_enabled: boolean;
+      has_subscription: boolean;
+    }>(
+      `SELECT p.user_id, p.challenge_id, p.tz, p.last_reminded_date::STRING AS last_reminded_date,
+              c.start_date::STRING AS start_date, c.end_date::STRING AS end_date,
+              u.notifications_enabled, (u.push_token IS NOT NULL) AS has_subscription
+       FROM duel_players p
+       JOIN challenges c ON c.id = p.challenge_id
+       JOIN users u ON u.id = p.user_id
+       WHERE c.kind = $1 AND c.status = 'active'`,
+      [DUEL]
+    ).catch(() => []); // pre-v30 deploy
+
+    // One query for the days that already count, never one per person.
+    const counted = new Set(
+      (
+        await q<{ user_id: string; entry_date: string }>(
+          `SELECT user_id, entry_date::STRING AS entry_date FROM duel_entries
+           WHERE user_id = ANY($1::UUID[]) AND entry_date >= current_date - 1
+             AND photo_data IS NOT NULL AND (weight_ct IS NOT NULL OR weight_kg IS NOT NULL)`,
+          [players.map((p) => p.user_id)]
+        ).catch(() => [])
+      ).map((r) => `${r.user_id}|${r.entry_date}`)
+    );
+
+    const skipped: string[] = [];
+    const failed: (string | undefined)[] = [];
+    let sent = 0;
+    for (const p of players) {
+      const today = localDate(p.tz);
+      if (today < p.start_date || today > p.end_date) {
+        skipped.push('outside-duel');
+        continue;
+      }
+      if (!p.notifications_enabled) {
+        skipped.push('notifications-off');
+        continue;
+      }
+      if (!p.has_subscription) {
+        skipped.push('no-subscription');
+        continue;
+      }
+      if (counted.has(`${p.user_id}|${today}`)) {
+        skipped.push('already-weighed-in');
+        continue;
+      }
+      if (p.last_reminded_date === today) {
+        skipped.push('already-reminded');
+        continue;
+      }
+      const result = await sendPush(
+        p.user_id,
+        { title: 'Ribbon', body: 'Today’s weigh-in is still open. Snap the scale and today’s points are yours ✦', url: '/duel' },
+        'cron:duel'
+      );
+      await q('UPDATE duel_players SET last_reminded_date = $3 WHERE challenge_id = $1 AND user_id = $2', [
+        p.challenge_id,
+        p.user_id,
+        today,
+      ]);
+      if (result.delivered) sent += 1;
+      else failed.push(result.reason);
+    }
+
+    const report = {
+      kind,
+      users: players.length,
+      eligible: players.length - skipped.length,
+      sent,
+      skipped: tally(skipped),
+      failed: tally(failed),
+      missing_vapid_env: missingVapid,
+      duration_ms: Date.now() - startedAt,
+    };
+    log(sent === 0 && report.eligible > 0 ? 'warn' : 'info', 'cron.summary', report);
+    res.status(200).json(report);
+    return;
+  }
+
+  if (kind === 'duel-results') {
+    // Morning results for Weight Duel. A week settles on Tuesday (Sunday can
+    // still be logged on Monday), so this announces the newest settled round
+    // that has not been announced yet, to both of you, in the bell and as a
+    // push. When the last round settles, the duel ends and its result freezes.
+    // Only the NEWEST settled round is announced, so a run that was missed for
+    // a fortnight sends one message, not a backlog.
+    const today = new Date().toISOString().slice(0, 10);
+    const open = await q<ChallengeRow>(
+      `SELECT ${CHALLENGE_COLUMNS} FROM challenges WHERE kind = $1 AND status != 'ended'`,
+      [DUEL]
+    ).catch(() => [] as ChallengeRow[]);
+
+    let announced = 0;
+    let finished = 0;
+    let expired = 0;
+    for (const ch of open) {
+      if (ch.status === 'pending') {
+        // Never joined, and now it would be over before it began.
+        if (ch.end_date <= today) {
+          await q(`UPDATE challenges SET status = 'ended', ended_at = now() WHERE id = $1`, [ch.id]);
+          expired += 1;
+        }
+        continue;
+      }
+      const snap = await snapshotFor(ch, today);
+      if (!snap.score) continue;
+      const people = await q<{ id: string; display_name: string }>('SELECT id, display_name FROM users WHERE couple_id = $1', [
+        ch.couple_id,
+      ]);
+      const names = Object.fromEntries(people.map((p) => [p.id, p.display_name]));
+      const settled = snap.score.rounds.filter((r) => r.final);
+      const latest = settled[settled.length - 1];
+      const over = today >= addDays(ch.end_date, 2);
+
+      const lines: string[] = [];
+      if (latest && latest.index > ch.last_round_announced) {
+        const [a, b] = [...latest.players].sort((x, y) => y.total - x.total);
+        // Once the duel is over every round has settled, so `latest` is the last one.
+        const label = over ? 'The final week' : `Week ${latest.index}`;
+        lines.push(
+          latest.winner === 'tie'
+            ? `${label} ended level, ${a.total} each.`
+            : `${label} goes to ${names[a.userId] ?? 'one of you'}, ${a.total} to ${b.total}.`
+        );
+        await q('UPDATE challenges SET last_round_announced = $2 WHERE id = $1', [ch.id, latest.index]);
+        announced += 1;
+      }
+      if (over) {
+        const result = resultOf(snap.score);
+        lines.push(`The Weight Duel is over. ${tallyText(result.wins, names, true)} ♥︎`);
+        await q(`UPDATE challenges SET status = 'ended', ended_at = now(), result = $2 WHERE id = $1`, [
+          ch.id,
+          JSON.stringify(result),
+        ]);
+        finished += 1;
+      } else if (lines.length) {
+        lines.push(tallyText(snap.score.wins, names, false));
+      }
+      if (lines.length) await notifyCouple(ch.couple_id, 'duel', lines.filter(Boolean).join(' '));
+    }
+
+    const report = {
+      kind,
+      duels: open.length,
+      rounds_announced: announced,
+      duels_finished: finished,
+      pending_expired: expired,
+      missing_vapid_env: missingVapid,
+      duration_ms: Date.now() - startedAt,
+    };
+    log('info', 'cron.summary', report);
     res.status(200).json(report);
     return;
   }

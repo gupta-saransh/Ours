@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Bell, CalendarHeart, Dices, Gift, Heart, Hourglass, Image as ImageIcon, ListChecks, MessageCircle, Sparkles, StickyNote } from 'lucide-react-native';
+import { Bell, CalendarHeart, Dices, Gift, Heart, Hourglass, Image as ImageIcon, ListChecks, MessageCircle, Sparkles, StickyNote, Swords } from 'lucide-react-native';
 import { api } from '@/lib/api';
 import { useCoupleEvent } from '@/lib/realtime';
 import { useNotifications, type Notification } from '@/lib/notifications';
@@ -23,6 +23,7 @@ const KIND_ICON: Record<string, React.ComponentType<{ size?: number; color?: str
   wishlist: Gift,
   comment: MessageCircle,
   game: Dices,
+  duel: Swords,
 };
 
 // Where each notification deep-links on tap (mirrors api/_lib/notification-routes.ts).
@@ -40,6 +41,7 @@ const KIND_ROUTE: Record<string, string> = {
   comment: '/timeline',
   game: '/',
   todo: '/todos',
+  duel: '/duel',
 };
 
 export default function Notifications() {

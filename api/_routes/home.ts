@@ -8,6 +8,7 @@ import { gameStateFor } from './game';
 import { dueForCountdown, type MilestoneRow } from '../_lib/milestone-countdown';
 import { bookConsistency } from '../_lib/book';
 import { writtenDaysFor } from './book';
+import { duelPillFor } from '../_lib/duel-store';
 
 const RESURFACE_COLUMNS = `id, thumb_data, note, note_ct,
   COALESCE(memory_date, created_at::DATE)::STRING AS memory_date`;
@@ -24,7 +25,7 @@ export default route(['GET'], async (req, res) => {
 
   const isSunday = new Date().getUTCDay() === 0;
 
-  const [couple, partner, anniversary, milestones, yearAgo, monthAgo, older, bucket, pinnedNote, seen, prompt, upcomingDate, reflection, streak, bookDays, game, todoWeek, todoWins] =
+  const [couple, partner, anniversary, milestones, yearAgo, monthAgo, older, bucket, pinnedNote, seen, prompt, upcomingDate, reflection, streak, bookDays, game, todoWeek, todoWins, duel] =
     await Promise.all([
       one('SELECT id, invite_code, created_at FROM couples WHERE id = $1', [cid]),
       one('SELECT id, display_name FROM users WHERE couple_id = $1 AND id != $2', [cid, user.id]),
@@ -104,6 +105,9 @@ export default route(['GET'], async (req, res) => {
          ORDER BY done_at DESC LIMIT 3`,
         [cid]
       ).catch(() => [] as Record<string, any>[]),
+      // Weight Duel's pill beside the streak chip: who is ahead this week, no
+      // numbers. Catch-guarded for a deploy that lands before the v30 migration.
+      duelPillFor(cid, user.id).catch(() => null),
     ]);
 
   // `nudges` powers the on-open hearts shower: an unseen nudge from the last
@@ -231,6 +235,7 @@ export default route(['GET'], async (req, res) => {
     streak,
     nudged: (unseenRow?.nudges ?? 0) > 0,
     game,
+    duel,
     // The Book's consistency, for Home's one progression card. Derived from
     // the same written days the book itself is built from, so the card and the
     // book can never disagree. See PRD-the-book.md and api/_lib/book.ts.

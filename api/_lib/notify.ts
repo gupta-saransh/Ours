@@ -17,7 +17,8 @@ export type NotificationKind =
   | 'wishlist'
   | 'comment'
   | 'game'
-  | 'todo';
+  | 'todo'
+  | 'duel';
 
 /**
  * A synthetic actor id for SYSTEM-generated notifications that belong to the

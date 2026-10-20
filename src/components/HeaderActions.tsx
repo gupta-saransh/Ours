@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Bell, HeartHandshake, Settings } from 'lucide-react-native';
+import { Bell, Settings, Trophy } from 'lucide-react-native';
 import { api } from '@/lib/api';
-import { useAuth } from '@/lib/auth';
 import { useNotifications } from '@/lib/notifications';
 import { useToast } from '@/lib/toast';
 import { successHaptic } from '@/lib/haptics';
@@ -41,21 +40,19 @@ export function NudgeButton() {
 }
 
 /**
- * Sits right beside NudgeButton (a paired-only, second action next to the
- * first): opens Thumb Kiss, the press-and-hold moment where both of you hold
- * a touch target at the same time. Solo accounts see nothing here, there is
- * no one to hold hands with yet. The name alone does not explain the
- * mechanic, so the explaining happens on the screen itself the moment it
- * opens, not squeezed into this pill.
+ * Sits right beside NudgeButton: opens Challenges (Weight Duel first). It took
+ * Thumb Kiss's slot, and Thumb Kiss moved to Explore > Play together, so it
+ * still has a permanent way in. Shown to solo accounts too: the duel's lobby
+ * is a good reason to invite your partner.
  */
-export function ThumbKissButton() {
-  const { partner } = useAuth();
+export function ChallengesButton() {
   const router = useRouter();
-  if (!partner) return null;
   return (
-    <AppPressable onPress={() => router.navigate('/thumb-kiss')} style={styles.thumbKiss}>
-      <HeartHandshake size={15} color={colors.surfaceSealed} strokeWidth={1.75} />
-      <Text style={styles.nudgeText}>Thumb Kiss</Text>
+    <AppPressable onPress={() => router.navigate('/challenges')} style={styles.chip}>
+      <Trophy size={15} color={colors.surfaceSealed} strokeWidth={1.75} />
+      <Text style={styles.nudgeText} numberOfLines={1}>
+        Challenges
+      </Text>
     </AppPressable>
   );
 }
@@ -106,7 +103,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   nudgeText: { ...text.caption, color: colors.surfaceSealed, fontWeight: '600' },
-  thumbKiss: {
+  chip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,

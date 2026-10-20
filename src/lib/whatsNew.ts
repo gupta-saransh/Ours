@@ -20,6 +20,15 @@ export interface WhatsNewEntry {
 // Newest first. Add an entry here whenever something user-facing ships.
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-10-20-weight-duel',
+    title: 'Challenges: Weight Duel',
+    bullets: [
+      'Tap Challenges on Home (or find it in Explore) and challenge your person to a Weight Duel. You each pick your own target and how long it runs.',
+      'Weigh in each day with a photo of the scale and tick your habits. Every week is a round, and whoever wins the most weeks takes it.',
+      'Your weight stays yours unless you choose to share it. Thumb Kiss has moved to Explore.',
+    ],
+  },
+  {
     id: '2026-08-29-ribbon',
     title: 'We are Ribbon now',
     bullets: [

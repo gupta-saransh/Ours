@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Flame, Lock, Shuffle } from 'lucide-react-native';
+import { ChevronDown, ChevronUp, Equal, Flame, Lock, Shuffle, Swords } from 'lucide-react-native';
 import * as Clipboard from 'expo-clipboard';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -36,7 +36,7 @@ import {
 import { Sheet } from '@/components/Sheet';
 import { Avatar } from '@/components/Avatar';
 import { RatioImage } from '@/components/RatioImage';
-import { BellButton, NudgeButton, SettingsButton, ThumbKissButton } from '@/components/HeaderActions';
+import { BellButton, ChallengesButton, NudgeButton, SettingsButton } from '@/components/HeaderActions';
 import { colors, font, radius, sp, text } from '@/theme';
 import { countdownTo, daysSince, formatDay, nextOccurrence, parseTimestamp } from '@/lib/format';
 
@@ -125,6 +125,12 @@ interface HomeData {
     wins: { title: string; done_by: string | null }[];
   } | null;
   nudged?: boolean;
+  /** Weight Duel's pill: who is ahead this week, never a number. Null without one. */
+  duel?: {
+    state: 'waiting-on-partner' | 'waiting-on-you' | 'active';
+    round: number | null;
+    leader: 'me' | 'partner' | 'tie' | null;
+  } | null;
   isSunday: boolean;
   reflection: {
     week_start: string;
@@ -286,7 +292,7 @@ export default function Home() {
           <View style={styles.heroChrome}>
             <View style={{ flexDirection: 'row', gap: sp.sm, flexShrink: 1 }}>
               <NudgeButton />
-              <ThumbKissButton />
+              <ChallengesButton />
             </View>
             <View style={{ flexDirection: 'row', gap: sp.sm }}>
               <BellButton />
@@ -332,13 +338,21 @@ export default function Home() {
                 </AppPressable>
               </>
             )}
-            {data.streak && data.streak.current >= 1 && (
-              <AppPressable onPress={() => router.push('/streak')} style={styles.streakChip}>
-                <Flame size={13} color={colors.accent} strokeWidth={1.75} />
-                <Text style={[text.caption, { color: colors.inkMuted }]}>
-                  {data.streak.current === 1 ? 'Day 1 of your streak' : `${data.streak.current} days in a row`}
-                </Text>
-              </AppPressable>
+            {((data.streak && data.streak.current >= 1) || data.duel) && (
+              // The streak and the duel share one centred row that WRAPS rather
+              // than overflowing, and each label truncates inside its own pill,
+              // so a long partner name can never push text past the border.
+              <View style={styles.chipRow}>
+                {data.streak && data.streak.current >= 1 && (
+                  <AppPressable onPress={() => router.push('/streak')} style={styles.streakChip}>
+                    <Flame size={13} color={colors.accent} strokeWidth={1.75} />
+                    <Text style={[text.caption, styles.chipText]} numberOfLines={1}>
+                      {data.streak.current === 1 ? 'Day 1 of your streak' : `${data.streak.current} days in a row`}
+                    </Text>
+                  </AppPressable>
+                )}
+                {data.duel && <DuelPill duel={data.duel} partnerName={data.partner?.display_name ?? 'They'} />}
+              </View>
             )}
           </View>
         </FadeIn>
@@ -1014,6 +1028,40 @@ function ReflectionCard({
   );
 }
 
+/**
+ * Weight Duel, at a glance: a small arrow and who is ahead THIS week. Never a
+ * score; points live inside the duel. Wording stays warm for whoever is behind.
+ */
+function DuelPill({ duel, partnerName }: { duel: NonNullable<HomeData['duel']>; partnerName: string }) {
+  const router = useRouter();
+  let Icon = Swords;
+  let tone = colors.accent;
+  let label: string;
+  if (duel.state === 'waiting-on-you') label = `${partnerName} challenged you`;
+  else if (duel.state === 'waiting-on-partner') label = `Duel sent to ${partnerName}`;
+  else if (duel.leader === 'me') {
+    Icon = ChevronUp;
+    tone = colors.positive;
+    label = duel.round ? `You lead week ${duel.round}` : 'You lead';
+  } else if (duel.leader === 'partner') {
+    Icon = ChevronDown;
+    tone = colors.surfaceSealed;
+    label = duel.round ? `${partnerName} leads week ${duel.round}` : `${partnerName} leads`;
+  } else {
+    Icon = Equal;
+    tone = colors.inkMuted;
+    label = duel.round ? `Week ${duel.round} is level` : 'All square';
+  }
+  return (
+    <AppPressable onPress={() => router.push('/duel')} style={styles.streakChip} accessibilityLabel={`Weight Duel: ${label}`}>
+      <Icon size={13} color={tone} strokeWidth={2} />
+      <Text style={[text.caption, styles.chipText]} numberOfLines={1}>
+        {label}
+      </Text>
+    </AppPressable>
+  );
+}
+
 const styles = StyleSheet.create({
   body: {
     padding: sp.xl,
@@ -1234,18 +1282,29 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: sp.sm,
   },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: sp.sm,
+    marginTop: sp.md,
+    alignSelf: 'stretch',
+  },
   streakChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: sp.xs,
-    marginTop: sp.md,
     paddingHorizontal: sp.md,
     paddingVertical: 5,
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: colors.hairline,
     backgroundColor: colors.surfaceRaised,
+    // Never wider than the row: the label inside truncates instead.
+    maxWidth: '100%',
   },
+  // flexShrink lets the label give way before the pill's border does.
+  chipText: { color: colors.inkMuted, flexShrink: 1 },
   skipRow: {
     flexDirection: 'row',
     alignItems: 'center',
