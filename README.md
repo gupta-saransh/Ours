@@ -42,7 +42,7 @@ Import the repo into Vercel — `vercel.json` already builds the Expo web export
 
 Then run `npm run migrate` once locally (with the production `DATABASE_URL` in `.env`) to create the tables.
 
-## Honest limitations
+## Honest limitations (Should br fixed with a native app)
 
 - **Push notifications to a closed app** need APNs/FCM credentials tied to Apple/Google developer accounts. The real hook is in place — `users.push_token`, a registration path, and `sendPush()` in [api/_lib/push.ts](api/_lib/push.ts) — wire credentials into that one function and it lights up. While the app is open, delivery is already real via Ably.
 - **Billing** — real subscriptions need store developer accounts + review, so Settings shows a simple free state instead of a fake checkout.
