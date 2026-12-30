@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   publishes: [] as { coupleId: string; event: string; data: unknown }[],
   pushes: [] as { userId: string }[],
   active: false,
+  alreadySaved: false,
   qResults: [] as unknown[],
 }));
 
@@ -57,6 +58,8 @@ vi.mock('../_lib/db', () => ({
   one: vi.fn(async (text: string, params: unknown[] = []) => {
     h.calls.push({ text, params });
     if (text.startsWith('SELECT sender_id, image_data, image_thumb, audio_data FROM messages')) return h.message;
+    if (text.startsWith('INSERT INTO messages') && h.alreadySaved) return undefined;
+    if (text.startsWith('SELECT id, created_at::STRING')) return h.alreadySaved ? { id: params[0], created_at: 'then' } : undefined;
     if (text.startsWith('INSERT INTO messages')) return { id: 'm-new', created_at: '2026-07-19T00:00:00.000Z' };
     return undefined;
   }),
@@ -366,5 +369,39 @@ describe('secret messages never surface through /api/messages', () => {
     const res = makeRes();
     await handler({ method: 'GET', url: '/api/messages', query: {}, headers: {}, body: {} } as any, res);
     expect(res.statusCode).toBe(200);
+  });
+});
+
+describe('POST /api/messages (send) — a retry after a lost response', () => {
+  const id = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+  const send = async (body: object) => {
+    h.calls.length = h.publishes.length = h.pushes.length = 0;
+    h.active = false;
+    const res = makeRes();
+    await handler({ method: 'POST', url: '/api/messages', query: {}, headers: {}, body } as any, res);
+    return res;
+  };
+
+  it('stores the message under the id the app chose', async () => {
+    h.alreadySaved = false;
+    await send({ body: 'hi', id });
+    const insert = h.calls.find((c) => c.text.startsWith('INSERT INTO messages'))!;
+    expect(insert.params[11]).toBe(id);
+    expect(insert.text).toContain('ON CONFLICT (id) DO NOTHING');
+  });
+
+  it('returns the saved message, and does not notify the partner twice', async () => {
+    h.alreadySaved = true;
+    const res = await send({ body: 'hi', id });
+    h.alreadySaved = false;
+    expect(res.statusCode).toBe(201);
+    expect(res.body.message).toMatchObject({ id, created_at: 'then' });
+    expect(h.pushes).toEqual([]);
+  });
+
+  it('sends the words without the quote when the quoted message is gone', async () => {
+    const res = await send({ body: 'hi', id, replyToId: 'deleted' });
+    expect(res.statusCode).toBe(201);
+    expect(res.body.message.reply_to_id).toBeNull();
   });
 });

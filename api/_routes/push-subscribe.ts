@@ -1,4 +1,4 @@
-import { requireUser } from '../_lib/auth';
+import { requireUser, sessionOf } from '../_lib/auth';
 import { one } from '../_lib/db';
 import { endpointHost, log, loggingConfigured } from '../_lib/log';
 import { missingVapidVars, registerPushToken, sendPush, webPushConfigured } from '../_lib/push';
@@ -61,6 +61,6 @@ export default route(['GET', 'POST'], async (req, res) => {
   }
   // Overwrites on every call so the stored subscription stays fresh (endpoints
   // rotate, and a stale one fails silently at the push service).
-  await registerPushToken(user.id, JSON.stringify(sub));
+  await registerPushToken(user.id, JSON.stringify(sub), sessionOf(req)?.id);
   res.status(200).json({ ok: true });
 });

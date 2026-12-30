@@ -745,3 +745,30 @@ CREATE TABLE IF NOT EXISTS duel_entries (
   UNIQUE (user_id, entry_date)
 );
 CREATE INDEX IF NOT EXISTS duel_entries_couple ON duel_entries (couple_id, entry_date);
+
+-- ---------------------------------------------------------------------------
+-- v31: several devices at once, and a list of them.
+--
+-- Replaces the v29 "one device at a time" rule, which signed people out of the
+-- home-screen app whenever they signed in from Safari on the same phone. Every
+-- sign-in now gets its own row, the token names that row (`sid`), and deleting
+-- the row ends that one session. Settings > Signed-in devices reads this table.
+--
+--   device      what it looks like to a person: "iPhone, home screen app".
+--   place       rough city from the network, so a stranger's sign-in stands out.
+--               Never an IP address, and never shown to the partner.
+--   holds_push  this device is the one users.push_token points at, so ending
+--               its session also stops notifications reaching it.
+--
+-- users.sessions_valid_from still guards tokens from before this table (no
+-- `sid`). New sign-ins no longer stamp it; "sign out everywhere else" does.
+CREATE TABLE IF NOT EXISTS sessions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL,
+  device STRING NOT NULL DEFAULT '',
+  place STRING,
+  holds_push BOOL NOT NULL DEFAULT false,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS sessions_by_user ON sessions (user_id, last_seen_at DESC);

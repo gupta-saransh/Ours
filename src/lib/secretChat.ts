@@ -81,7 +81,7 @@ export async function unlock(code: string): Promise<void> {
  */
 export async function secretApi<T = any>(
   path: string,
-  opts: { method?: string; body?: unknown } = {}
+  opts: { method?: string; body?: unknown; timeoutMs?: number } = {}
 ): Promise<T> {
   if (!isUnlocked()) {
     lock();

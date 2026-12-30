@@ -8,6 +8,7 @@ import { codeStatus, setCode } from '@/lib/secretChat';
 import { useToast } from '@/lib/toast';
 import { successHaptic } from '@/lib/haptics';
 import { Card, PrimaryButton, Screen, SubScreenHeader } from '@/components/kit';
+import { CodeInput } from '@/components/CodeInput';
 import { Sheet } from '@/components/Sheet';
 import { colors, radius, sp, text } from '@/theme';
 
@@ -152,25 +153,9 @@ function SecretCodeSheet({
           : 'Pick four digits. Your person picks their own, so you never have to share it.'}
       </Text>
       <Text style={styles.fieldLabel}>{replacing ? 'New code' : 'Your code'}</Text>
-      <TextInput
-        value={code}
-        onChangeText={(t) => setCodeText(t.replace(/\D/g, '').slice(0, 4))}
-        placeholder="••••"
-        placeholderTextColor={colors.inkFaint}
-        keyboardType="number-pad"
-        secureTextEntry
-        style={styles.codeInput}
-      />
+      <CodeInput value={code} onChange={setCodeText} label="New code" />
       <Text style={styles.fieldLabel}>Once more</Text>
-      <TextInput
-        value={confirm}
-        onChangeText={(t) => setConfirm(t.replace(/\D/g, '').slice(0, 4))}
-        placeholder="••••"
-        placeholderTextColor={colors.inkFaint}
-        keyboardType="number-pad"
-        secureTextEntry
-        style={styles.codeInput}
-      />
+      <CodeInput value={confirm} onChange={setConfirm} label="New code once more" />
       {replacing && (
         <>
           <Text style={styles.fieldLabel}>Your account password</Text>
@@ -230,20 +215,6 @@ const styles = StyleSheet.create({
   // A small label above each field so the input itself only ever holds four
   // dots; a long placeholder inside a title-sized, wide-tracked box looked bad.
   fieldLabel: { ...text.caption, color: colors.inkFaint, marginBottom: sp.xs },
-  codeInput: {
-    ...text.title,
-    color: colors.ink,
-    textAlign: 'center',
-    letterSpacing: 12,
-    paddingLeft: 12, // offsets the trailing letter-space so the dots look centred
-    paddingVertical: sp.md,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.surfaceRaised,
-    marginBottom: sp.base,
-    borderRadius: radius.md,
-    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null),
-  },
   codePassword: {
     ...text.body,
     color: colors.ink,

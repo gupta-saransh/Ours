@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Lock,
   LockKeyhole,
+  MonitorSmartphone,
   Palette,
   Share2,
   User,
@@ -158,6 +159,13 @@ export default function Settings() {
               caption="Update the password you sign in with"
               trailing={chevron}
               onPress={openPwSheet}
+            />
+            <ListRow
+              leading={<MonitorSmartphone size={18} color={colors.inkMuted} strokeWidth={1.75} />}
+              title="Signed-in devices"
+              caption="See where you are signed in, and sign any of them out"
+              trailing={chevron}
+              onPress={() => router.push('/settings/devices')}
               last
             />
           </Card>

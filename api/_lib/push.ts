@@ -98,8 +98,17 @@ function deviceIdentity(token: string): string | null {
  * jar) still heals here, because the new account re-POSTs the same subscription
  * on its first app open.
  */
-export async function registerPushToken(userId: string, token: string | null): Promise<void> {
+export async function registerPushToken(
+  userId: string,
+  token: string | null,
+  sessionId: string | null = null
+): Promise<void> {
   await q('UPDATE users SET push_token = $2 WHERE id = $1', [userId, token]);
+  // Remember which signed-in device this is, so ending that session silences it.
+  await q('UPDATE sessions SET holds_push = (id = $2::UUID) WHERE user_id = $1 AND holds_push != (id = $2::UUID)', [
+    userId,
+    token && sessionId ? sessionId : '00000000-0000-0000-0000-000000000000',
+  ]).catch(() => {}); // before the v31 migration there is nothing to mark
 
   const identity = token ? deviceIdentity(token) : null;
   if (identity) {

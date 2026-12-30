@@ -4,19 +4,14 @@ import { publish } from '../_lib/ably';
 import { notify } from '../_lib/notify';
 import { encryptionEnabled, getDek, recryptBlob } from '../_lib/envelope';
 import { route, requireString, HttpError } from '../_lib/respond';
-
-// Encrypted columns that move with their author when spaces merge. Their
-// ciphertext must be re-wrapped from the old couple's DEK to the new one, or it
-// becomes unreadable under the target couple's key.
-const MIGRATED_CT: { table: string; column: string }[] = [
-  { table: 'memories', column: 'note_ct' },
-  { table: 'love_notes', column: 'body_ct' },
-];
+import { existingTables, moveContent } from '../_lib/space-content';
+import { log } from '../_lib/log';
 
 /**
  * Join a partner's space by invite code. Everyone gets a solo space at
- * signup, so joining migrates everything you authored into the shared space
- * and deletes your old one. Nothing is lost.
+ * signup, so joining moves what you made there into the shared space,
+ * re-encrypted under its key, and deletes your old one. What moves (and the
+ * little that deliberately does not) is listed in _lib/space-content.ts.
  */
 export default route(['POST'], async (req, res) => {
   const user = await requireUser(req);
@@ -51,25 +46,14 @@ export default route(['POST'], async (req, res) => {
   const client = await getPool().connect();
   try {
     await client.query('BEGIN');
-    if (fromDek && toDek && user.couple_id) {
-      for (const { table, column } of MIGRATED_CT) {
-        const { rows } = await client.query(
-          `SELECT id, ${column} AS ct FROM ${table} WHERE author_id = $1 AND couple_id = $2 AND ${column} IS NOT NULL`,
-          [user.id, user.couple_id]
-        );
-        for (const r of rows as { id: string; ct: Buffer }[]) {
-          try {
-            await client.query(`UPDATE ${table} SET ${column} = $2 WHERE id = $1`, [r.id, recryptBlob(fromDek, toDek, r.ct)]);
-          } catch {
-            // Leave undecryptable rows untouched rather than fail the whole join.
-          }
-        }
+    if (user.couple_id) {
+      const tables = await existingTables(client);
+      const recrypt = fromDek && toDek ? (blob: Buffer) => recryptBlob(fromDek, toDek, blob) : null;
+      const { promptAnswersLeft } = await moveContent(client, tables, user.id, user.couple_id, target.id, recrypt);
+      if (promptAnswersLeft > 0) {
+        log('warn', 'couple.join_answers_left', { user_id: user.id, couple_id: target.id, count: promptAnswersLeft });
       }
     }
-    for (const table of ['memories', 'love_notes', 'milestones', 'bucket_items']) {
-      await client.query(`UPDATE ${table} SET couple_id = $1 WHERE author_id = $2`, [target.id, user.id]);
-    }
-    await client.query('UPDATE notifications SET couple_id = $1 WHERE actor_id = $2', [target.id, user.id]);
     await client.query('UPDATE users SET couple_id = $2 WHERE id = $1', [user.id, target.id]);
     if (user.couple_id) {
       await client.query('DELETE FROM couples WHERE id = $1', [user.couple_id]);

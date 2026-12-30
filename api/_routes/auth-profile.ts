@@ -1,5 +1,5 @@
 import { one } from '../_lib/db';
-import { requirePairedUser, USER_COLUMNS, type SessionUser } from '../_lib/auth';
+import { requirePairedUser, sessionOf, USER_COLUMNS, type SessionUser } from '../_lib/auth';
 import { registerPushToken } from '../_lib/push';
 import { route, requireString, HttpError } from '../_lib/respond';
 
@@ -27,7 +27,7 @@ export default route(['PATCH'], async (req, res) => {
     await one(`UPDATE users SET notifications_enabled = $2 WHERE id = $1`, [user.id, body.notificationsEnabled]);
   }
   if (body.pushToken !== undefined) {
-    await registerPushToken(user.id, typeof body.pushToken === 'string' ? body.pushToken : null);
+    await registerPushToken(user.id, typeof body.pushToken === 'string' ? body.pushToken : null, sessionOf(req)?.id);
   }
   if (body.themePreset !== undefined) {
     if (typeof body.themePreset !== 'string' || !THEME_PRESET_IDS.includes(body.themePreset)) {

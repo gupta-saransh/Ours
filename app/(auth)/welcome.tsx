@@ -1,6 +1,7 @@
 import React from 'react';
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
+import { useAuth } from '@/lib/auth';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { Lock } from 'lucide-react-native';
 import { Card, PrimaryButton, Screen, SecondaryButton } from '@/components/kit';
@@ -73,6 +74,11 @@ export default function Welcome() {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const wide = width >= 760;
+  const { signedOutReason } = useAuth();
+
+  // They have an account and did not choose to leave it: straight to signing
+  // back in (which says why), not to the page that explains what Ribbon is.
+  if (signedOutReason) return <Redirect href="/sign-in" />;
 
   return (
     <Screen>

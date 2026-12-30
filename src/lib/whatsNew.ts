@@ -20,6 +20,15 @@ export interface WhatsNewEntry {
 // Newest first. Add an entry here whenever something user-facing ships.
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-30-devices',
+    title: 'Stay signed in',
+    bullets: [
+      'You can be signed in on more than one device now, so opening Ribbon somewhere else no longer signs you out here.',
+      'Settings has a new Signed-in devices page. If you see one you do not know, sign it out from there and change your password.',
+      'A message that cannot be sent now stays in your chat with a Try again, instead of jumping back into the box.',
+    ],
+  },
+  {
     id: '2026-10-20-weight-duel',
     title: 'Challenges: Weight Duel',
     bullets: [

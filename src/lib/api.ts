@@ -17,6 +17,16 @@ export class ApiError extends Error {
  */
 export const SESSION_INVALID = 'session_invalid';
 
+/**
+ * Where this copy of Ribbon is running, for the signed-in devices list: the
+ * home-screen app and a browser tab send identical user agents. Set once by
+ * auth.tsx, so this module stays free of react-native imports.
+ */
+let clientKind = 'browser';
+export function setClientKind(kind: 'browser' | 'home-screen' | 'android-app' | 'ios-app') {
+  clientKind = kind;
+}
+
 let authToken: string | null = null;
 export function setAuthToken(token: string | null) {
   authToken = token;
@@ -48,47 +58,54 @@ export async function api<T = any>(
   // `headers` exists for the secret-chat unlock grant (X-Secret-Token), which is
   // a separate, short-lived credential from the session Bearer and is
   // deliberately never held in this module: see src/lib/secretChat.ts.
-  opts: { method?: string; body?: unknown; headers?: Record<string, string> } = {}
+  // `timeoutMs` gives up on a request that is going nowhere; without it a dead
+  // connection can hang for minutes.
+  opts: { method?: string; body?: unknown; headers?: Record<string, string>; timeoutMs?: number } = {}
 ): Promise<T> {
   const method = opts.method ?? 'GET';
   const startedAt = Date.now();
+  const sentToken = authToken;
+  const controller = opts.timeoutMs ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), opts.timeoutMs) : null;
   let res: Response;
+  let data: any = null;
   try {
     res = await fetch(apiUrl(path), {
       method,
       headers: {
         'Content-Type': 'application/json',
-        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        'X-Client': clientKind,
+        ...(sentToken ? { Authorization: `Bearer ${sentToken}` } : {}),
         ...(opts.headers ?? {}),
       },
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      signal: controller?.signal,
+    });
+    // Inside the timeout too: the headers can arrive and the body still stall.
+    data = await res.json().catch((err) => {
+      if (controller?.signal.aborted) throw err;
+      return null; // non-JSON response body
     });
   } catch {
     reportFailure(path, method, 0, 'network', Date.now() - startedAt);
     throw new ApiError(0, 'Cannot reach the server. Check your connection.');
-  }
-  let data: any = null;
-  try {
-    data = await res.json();
-  } catch {
-    // non-JSON response body
+  } finally {
+    if (timer) clearTimeout(timer);
   }
   if (!res.ok) {
     const message = data?.error ?? `Request failed (${res.status})`;
     const code = typeof data?.code === 'string' ? data.code : undefined;
     reportFailure(path, method, res.status, message, Date.now() - startedAt);
-    // TWO conditions, and both are load-bearing.
-    //
-    //  : signing in with the wrong password is also a 401, and that
-    //               must not read as a revoked session.
-    //       : the server tags only the 401s that are actually about the
-    //               SESSION. The secret-chat unlock grant answers 401 too, and
-    //               it expires every 15 minutes by design, so without this
-    //               check a grant quietly timing out signed people out of the
-    //               whole app. An older server sends no code, which means no
-    //               automatic sign-out rather than a wrong one: the safe way
-    //               round.
-    if (res.status === 401 && authToken && code === SESSION_INVALID) onUnauthorized?.(message);
+    // Three conditions, all load-bearing.
+    //  - a token was sent: a wrong password at sign-in is also a 401;
+    //  - it is STILL the current token: a slow request made under the old one
+    //    must not throw away the session somebody just signed in with;
+    //  - the server says it is about the SESSION. The secret-chat grant answers
+    //    401 as well, every 15 minutes by design. An older server sends no code,
+    //    which means no automatic sign-out rather than a wrong one.
+    if (res.status === 401 && sentToken && sentToken === authToken && code === SESSION_INVALID) {
+      onUnauthorized?.(message);
+    }
     throw new ApiError(res.status, message, code);
   }
   return data as T;

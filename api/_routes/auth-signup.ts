@@ -1,6 +1,7 @@
 import { one } from '../_lib/db';
-import { hashPassword, signToken, USER_COLUMNS, type SessionUser } from '../_lib/auth';
+import { hashPassword, USER_COLUMNS, type SessionUser } from '../_lib/auth';
 import { createCoupleForUser } from '../_lib/invite';
+import { openSession } from '../_lib/sessions';
 import { route, requireString, HttpError } from '../_lib/respond';
 
 export default route(['POST'], async (req, res) => {
@@ -43,5 +44,6 @@ export default route(['POST'], async (req, res) => {
   // Everyone gets a space of their own right away; pairing is optional.
   const couple = await createCoupleForUser(user!.id);
   user!.couple_id = couple.id;
-  res.status(201).json({ token: signToken(user!.id), user });
+  const { token } = await openSession(req, user!.id);
+  res.status(201).json({ token, user });
 });

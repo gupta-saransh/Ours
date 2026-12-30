@@ -2,11 +2,11 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/lib/auth';
-import { FormError, PrimaryButton, Screen, SecondaryButton, TextField } from '@/components/kit';
+import { Card, FormError, PrimaryButton, Screen, SecondaryButton, TextField } from '@/components/kit';
 import { colors, sp, text } from '@/theme';
 
 export default function SignIn() {
-  const { signIn } = useAuth();
+  const { signIn, signedOutReason } = useAuth();
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -31,6 +31,11 @@ export default function SignIn() {
         <Text style={[text.bodySerif, { color: colors.inkMuted, marginBottom: sp.xxl }]}>
           Your space is right where you left it.
         </Text>
+        {signedOutReason && (
+          <Card style={{ marginBottom: sp.xl }}>
+            <Text style={text.body}>{signedOutReason}</Text>
+          </Card>
+        )}
 
         <TextField
           label="Email"

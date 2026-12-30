@@ -19,6 +19,8 @@
  * values are truncated defensively below, but that is a backstop, not a licence.
  */
 
+import { platformWaitUntil } from './after';
+
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 export interface LogFields {
@@ -112,37 +114,6 @@ export function log(level: LogLevel, event: string, fields: LogFields = {}): voi
 export const logInfo = (event: string, fields?: LogFields) => log('info', event, fields);
 export const logWarn = (event: string, fields?: LogFields) => log('warn', event, fields);
 export const logError = (event: string, fields?: LogFields) => log('error', event, fields);
-
-type WaitUntil = (promise: Promise<unknown>) => void;
-
-/**
- * Vercel's per-invocation `waitUntil`, if the platform is offering one.
- *
- * This matters more than it looks. `route()` flushes AFTER the response has been
- * written, and Vercel treats a finished response as a finished invocation: it
- * may FREEZE the container mid-fetch even though we are still awaiting. The
- * request hangs in limbo until the container thaws for the next request, at
- * which point our overdue 2.5s timer fires immediately and aborts it. The
- * symptom is an "axiom ingest error: This operation was aborted" printed at the
- * head of some LATER request's logs, and a silently dropped batch. Handing the
- * promise to `waitUntil` tells the platform to keep the invocation alive until
- * shipping is done, which is the whole fix.
- *
- * Read off the request-context global rather than taking a dependency on
- * `@vercel/functions` for one function call. If that contract ever changes we
- * simply fall back to awaiting, which is exactly today's behavior.
- */
-function platformWaitUntil(): WaitUntil | null {
-  try {
-    const holder = (globalThis as Record<symbol, unknown>)[Symbol.for('@vercel/request-context')] as
-      | { get?: () => { waitUntil?: unknown } | undefined }
-      | undefined;
-    const fn = holder?.get?.()?.waitUntil;
-    return typeof fn === 'function' ? (fn as WaitUntil) : null;
-  } catch {
-    return null;
-  }
-}
 
 /** POST one batch. Never throws; a lost log line must never cost a request. */
 async function ship(config: AxiomConfig, batch: Record<string, unknown>[]): Promise<void> {

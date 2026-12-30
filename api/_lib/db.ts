@@ -4,14 +4,41 @@ import { errorFields, log } from './log';
 
 let pool: Pool | undefined;
 
+/**
+ * Vercel freezes a function between requests. The pool's own idle timer freezes
+ * with it, so after a quiet spell the pool still trusts connections the
+ * database closed long ago. Wall-clock time does not freeze: past this gap,
+ * start again with fresh ones.
+ */
+const STALE_POOL_MS = 30_000;
+let lastUsedAt = 0;
+
 export function getPool(): Pool {
+  if (pool && Date.now() - lastUsedAt > STALE_POOL_MS) {
+    // end() lets any checked-out client finish first.
+    pool.end().catch(() => {});
+    pool = undefined;
+  }
   if (!pool) {
     if (!process.env.DATABASE_URL) {
       throw new Error('DATABASE_URL is not set');
     }
     // Serverless: keep the pool tiny; CockroachDB handles many small pools well.
-    pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
+    // Both timeouts exist so a dead connection fails in seconds instead of
+    // leaving the request (and the person's "Sending…") hanging.
+    pool = new Pool({
+      connectionString: process.env.DATABASE_URL,
+      max: 2,
+      keepAlive: true,
+      connectionTimeoutMillis: 10_000,
+      query_timeout: 25_000,
+    });
+    // An idle connection dropping emits this, and an 'error' event nobody
+    // listens to takes the whole process down, along with whatever request it
+    // was serving. The pool has already discarded the connection by now.
+    pool.on('error', (err) => log('warn', 'db.idle_connection_lost', errorFields(err)));
   }
+  lastUsedAt = Date.now();
   return pool;
 }
 

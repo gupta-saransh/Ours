@@ -24,6 +24,8 @@ import { SYSTEM_ACTOR } from '../_lib/notify';
 import { transcodeToAac } from '../_lib/transcode';
 import { route, requireString, HttpError } from '../_lib/respond';
 import { errorFields, log } from '../_lib/log';
+import { afterResponse } from '../_lib/after';
+import { deliver, messageIdFrom } from './messages';
 
 /**
  * Secret chat: a second, code-gated thread inside the same couple, whose
@@ -380,8 +382,9 @@ export default route(['GET', 'POST', 'DELETE'], async (req, res) => {
         req.body.replyToId,
         cid,
       ]);
-      if (!target) throw new HttpError(404, 'That message is gone');
-      replyToId = req.body.replyToId;
+      // Faded or deleted while they were typing (routine in here), or from the
+      // other thread: send the words without the quote rather than refuse.
+      if (target) replyToId = req.body.replyToId;
     }
 
     const messageKey = freshMessageKey();
@@ -395,13 +398,15 @@ export default route(['GET', 'POST', 'DELETE'], async (req, res) => {
     // thread, in the /seen branch above.
     const expiresAt = null;
 
-    const row = await one<{ id: string; created_at: string }>(
+    // Chosen by the app, so a retry after a lost response cannot send twice.
+    const messageId = messageIdFrom(req.body?.id);
+    const inserted = await one<{ id: string; created_at: string }>(
       `INSERT INTO messages
          (couple_id, sender_id, secret, body, body_ct, image_thumb_ct, image_data_ct,
           audio_data_ct, audio_mime, audio_duration_ms, audio_waveform, reply_to_id,
-          ttl_seconds, expires_at, created_at)
-       VALUES ($1, $2, true, '', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-       RETURNING id, created_at::STRING AS created_at`,
+          ttl_seconds, expires_at, created_at, id)
+       VALUES ($1, $2, true, '', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+       ON CONFLICT (id) DO NOTHING RETURNING id, created_at::STRING AS created_at`,
       [
         cid,
         user.id,
@@ -416,13 +421,24 @@ export default route(['GET', 'POST', 'DELETE'], async (req, res) => {
         ttlSeconds,
         expiresAt,
         now,
+        messageId,
       ]
     );
+    const row =
+      inserted ??
+      (await one<{ id: string; created_at: string }>(
+        // Joined to the key: a row without one is unreadable, not already sent.
+        `SELECT m.id, m.created_at::STRING AS created_at
+         FROM secret_message_keys k JOIN messages m ON m.id = k.message_id
+         WHERE m.id = $1 AND m.couple_id = $2 AND m.sender_id = $3 AND m.secret`,
+        [messageId, cid, user.id]
+      ));
+    if (!row) throw new HttpError(409, 'Could not send that. Try again.');
 
     // Key second, and compensate if it fails: a message with no key is
     // unreadable, which is the SAFE direction to fail, but leaving it in the
     // thread as a permanent blank would just be a bug.
-    try {
+    if (inserted) try {
       await one('INSERT INTO secret_message_keys (message_id, couple_id, wrapped_key) VALUES ($1, $2, $3) RETURNING message_id', [
         row!.id,
         cid,
@@ -453,35 +469,32 @@ export default route(['GET', 'POST', 'DELETE'], async (req, res) => {
       created_at: row!.created_at,
     };
 
-    // The sender has by definition seen their own message. This must NOT run
-    // the timer-starting UPDATE above: your own reading is not what starts your
-    // own message's clock.
-    await one('UPDATE users SET secret_seen_at = now() WHERE id = $1 RETURNING id', [user.id]).catch(() => {});
-
-    // Content-free by design (rule 2 in the header comment): a locked partner is
-    // still subscribed to this channel. Unlocked clients refetch on this event.
-    await publish(cid, 'secret.message.created', {
-      id: row!.id,
-      sender_id: user.id,
-      created_at: row!.created_at,
-    });
-
-    try {
-      const others = await q<{ id: string }>('SELECT id FROM users WHERE couple_id = $1 AND id != $2', [cid, user.id]);
-      for (const o of others) {
-        if (await isActiveInChat(cid, o.id)) {
-          log('info', 'secret.push_skipped_active', { couple_id: cid, user_id: o.id });
-          continue;
-        }
-        // No name, no kind, no preview. The normal thread's push says who sent
-        // what; this one must survive being read over someone's shoulder.
-        await sendPush(o.id, { title: 'Ribbon', body: 'You have a new message', url: '/chat' }, 'chat');
-      }
-    } catch (err) {
-      log('error', 'secret.push_failed', { couple_id: cid, ...errorFields(err) });
-    }
-
+    // Saved is sent; everything below is telling the partner.
     res.status(201).json({ message });
+    await afterResponse(
+      deliver(async () => {
+        // The sender has by definition seen their own message. This must NOT run
+        // the timer-starting UPDATE above: your own reading is not what starts
+        // your own message's clock.
+        await one('UPDATE users SET secret_seen_at = now() WHERE id = $1 RETURNING id', [user.id]).catch(() => {});
+
+        // Content-free by design (rule 2 in the header comment): a locked partner
+        // is still subscribed to this channel. Unlocked clients refetch on this.
+        await publish(cid, 'secret.message.created', { id: row.id, sender_id: user.id, created_at: row.created_at });
+        if (!inserted) return; // a retry: they were already told
+
+        const others = await q<{ id: string }>('SELECT id FROM users WHERE couple_id = $1 AND id != $2', [cid, user.id]);
+        for (const o of others) {
+          if (await isActiveInChat(cid, o.id)) {
+            log('info', 'secret.push_skipped_active', { couple_id: cid, user_id: o.id });
+            continue;
+          }
+          // No name, no kind, no preview. The normal thread's push says who sent
+          // what; this one must survive being read over someone's shoulder.
+          await sendPush(o.id, { title: 'Ribbon', body: 'You have a new message', url: '/chat' }, 'chat');
+        }
+      }, 'secret.push_failed', cid)
+    );
     return;
   }
 

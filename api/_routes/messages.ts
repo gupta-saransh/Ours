@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { afterResponse } from '../_lib/after';
 import { one, q } from '../_lib/db';
 import { requirePairedUser } from '../_lib/auth';
 import { publish, isActiveInChat } from '../_lib/ably';
@@ -6,7 +8,7 @@ import { notify } from '../_lib/notify';
 import { encryptField, readField } from '../_lib/envelope';
 import { transcodeToAac } from '../_lib/transcode';
 import { route, requireString, HttpError } from '../_lib/respond';
-import { errorFields, log } from '../_lib/log';
+import { errorFields, flushLogs, log } from '../_lib/log';
 
 /**
  * Partner chat.
@@ -129,6 +131,23 @@ async function partnerSeenAt(coupleId: string, userId: string): Promise<string |
     [coupleId, userId]
   );
   return row?.chat_seen_at ?? null;
+}
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** The id the app chose for a message, or a fresh one from an app too old to choose. */
+export function messageIdFrom(raw: unknown): string {
+  return typeof raw === 'string' && UUID.test(raw) ? raw : randomUUID();
+}
+
+/** Tell the partner. Runs after the response, so it reports its own failures and ships its own logs. */
+export async function deliver(work: () => Promise<void>, failure: string, coupleId: string): Promise<void> {
+  try {
+    await work();
+  } catch (err) {
+    log('error', failure, { couple_id: coupleId, ...errorFields(err) });
+  }
+  await flushLogs();
 }
 
 export default route(['GET', 'POST', 'DELETE'], async (req, res) => {
@@ -281,14 +300,19 @@ export default route(['GET', 'POST', 'DELETE'], async (req, res) => {
         req.body.replyToId,
         cid,
       ]);
-      if (!target) throw new HttpError(404, 'That message is gone');
-      replyToId = req.body.replyToId;
+      // Gone (deleted while they were typing) or not from this thread: send the
+      // words without the quote. Refusing used to bounce the whole message.
+      if (target) replyToId = req.body.replyToId;
     }
 
-    const row = await one<{ id: string; created_at: string }>(
+    // The app picks the id, so trying again after a lost response lands on the
+    // message that was already saved instead of making a second one.
+    const messageId = messageIdFrom(req.body?.id);
+    const inserted = await one<{ id: string; created_at: string }>(
       `INSERT INTO messages
-         (couple_id, sender_id, body, body_ct, image_thumb, image_data, audio_data, audio_mime, audio_duration_ms, audio_waveform, reply_to_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id, created_at::STRING AS created_at`,
+         (couple_id, sender_id, body, body_ct, image_thumb, image_data, audio_data, audio_mime, audio_duration_ms, audio_waveform, reply_to_id, id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+       ON CONFLICT (id) DO NOTHING RETURNING id, created_at::STRING AS created_at`,
       [
         cid,
         user.id,
@@ -301,8 +325,17 @@ export default route(['GET', 'POST', 'DELETE'], async (req, res) => {
         audioDurationMs,
         audioWaveform ? JSON.stringify(audioWaveform) : null,
         replyToId,
+        messageId,
       ]
     );
+    const row =
+      inserted ??
+      (await one<{ id: string; created_at: string }>(
+        `SELECT id, created_at::STRING AS created_at FROM messages
+         WHERE id = $1 AND couple_id = $2 AND sender_id = $3 AND NOT secret`,
+        [messageId, cid, user.id]
+      ));
+    if (!row) throw new HttpError(409, 'Could not send that. Try again.');
     const message = {
       id: row!.id,
       sender_id: user.id,
@@ -317,34 +350,37 @@ export default route(['GET', 'POST', 'DELETE'], async (req, res) => {
       created_at: row!.created_at,
     };
 
-    // The sender has by definition seen their own message.
-    await one('UPDATE users SET chat_seen_at = now() WHERE id = $1', [user.id]).catch(() => {});
-    // The thumbnail/waveform is list-weight (same size lists send); the full
-    // image or audio clip is not carried over the channel.
-    await publish(cid, 'message.created', message);
-
-    try {
-      const others = await q<{ id: string }>('SELECT id FROM users WHERE couple_id = $1 AND id != $2', [cid, user.id]);
-      const push = audioData
-        ? `${user.display_name} sent you a voice note`
-        : imageData && !body
-          ? `${user.display_name} sent you a photo`
-          : `${user.display_name} sent you a message`;
-      for (const o of others) {
-        // Skip the push for whoever is already sitting on the chat screen:
-        // they're about to see this arrive live over Ably, and a push on top
-        // of that is exactly the "notified while already looking at it" bug.
-        if (await isActiveInChat(cid, o.id)) {
-          log('info', 'chat.push_skipped_active', { couple_id: cid, user_id: o.id });
-          continue;
-        }
-        await sendPush(o.id, { title: 'Ribbon', body: push, url: '/chat' }, 'chat');
-      }
-    } catch (err) {
-      log('error', 'chat.push_failed', { couple_id: cid, ...errorFields(err) });
-    }
-
+    // Saved is what "sent" means, so say so now. Telling the partner involves
+    // two other services, and the sender must not sit on "Sending…" for them.
     res.status(201).json({ message });
+    await afterResponse(
+      deliver(async () => {
+        // The sender has by definition seen their own message.
+        await one('UPDATE users SET chat_seen_at = now() WHERE id = $1', [user.id]).catch(() => {});
+        // The thumbnail/waveform is list-weight (same size lists send); the full
+        // image or audio clip is not carried over the channel. Published again on
+        // a retry (the client ignores an id it already has), but pushed only once.
+        await publish(cid, 'message.created', message);
+        if (!inserted) return;
+
+        const others = await q<{ id: string }>('SELECT id FROM users WHERE couple_id = $1 AND id != $2', [cid, user.id]);
+        const push = audioData
+          ? `${user.display_name} sent you a voice note`
+          : imageData && !body
+            ? `${user.display_name} sent you a photo`
+            : `${user.display_name} sent you a message`;
+        for (const o of others) {
+          // Skip the push for whoever is already sitting on the chat screen:
+          // they're about to see this arrive live over Ably, and a push on top
+          // of that is exactly the "notified while already looking at it" bug.
+          if (await isActiveInChat(cid, o.id)) {
+            log('info', 'chat.push_skipped_active', { couple_id: cid, user_id: o.id });
+            continue;
+          }
+          await sendPush(o.id, { title: 'Ribbon', body: push, url: '/chat' }, 'chat');
+        }
+      }, 'chat.push_failed', cid)
+    );
     return;
   }
 

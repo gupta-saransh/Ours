@@ -1,6 +1,7 @@
 import { one } from '../_lib/db';
-import { hashPassword, signToken, USER_COLUMNS, type SessionUser } from '../_lib/auth';
+import { hashPassword, USER_COLUMNS, type SessionUser } from '../_lib/auth';
 import { resetCodeStatus, type StoredResetCode } from '../_lib/password-reset';
+import { endOtherSessions, openSession } from '../_lib/sessions';
 import { route, requireString, HttpError } from '../_lib/respond';
 
 /** The keyed-hash secret. Reuses JWT_SECRET so no new env var is needed. */
@@ -34,14 +35,18 @@ export default route(['POST'], async (req, res) => {
 
   if (resetCodeStatus(row, code, pepper(), Date.now()) !== 'ok') throw invalid;
 
-  // Spend the code so it works exactly once, then set the password and stamp
-  // password_changed_at (which revokes any other outstanding token).
+  // Spend the code so it works exactly once, then set the password and end every
+  // other session: password_changed_at refuses their tokens, and removing their
+  // rows keeps the device list honest. Stamped at the new token's own iat, see
+  // signSession.
   await one('UPDATE password_reset_codes SET used_at = now() WHERE id = $1 RETURNING id', [row!.id]);
-  await one('UPDATE users SET password_hash = $2, password_changed_at = now() WHERE id = $1 RETURNING id', [
-    user.id,
-    hashPassword(newPassword),
-  ]);
+  const { token, issuedAt, sessionId } = await openSession(req, user.id);
+  await one(
+    'UPDATE users SET password_hash = $2, password_changed_at = to_timestamp($3) WHERE id = $1 RETURNING id',
+    [user.id, hashPassword(newPassword), issuedAt]
+  );
+  await endOtherSessions(user.id, sessionId);
 
   // Land them signed in on the device they reset from.
-  res.status(200).json({ token: signToken(user.id), user });
+  res.status(200).json({ token, user });
 });

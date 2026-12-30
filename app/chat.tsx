@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -61,37 +61,16 @@ import { Avatar } from '@/components/Avatar';
 import { Empty, PrimaryButton, SecondaryButton } from '@/components/kit';
 import { Sheet } from '@/components/Sheet';
 import { ReactionPicker } from '@/components/ReactionPicker';
-import { applyReaction, groupReactions, nextReactionAction, QUICK_REACTIONS, type ReactionRow } from '@/lib/chatReactions';
+import { applyReaction, groupReactions, nextReactionAction, QUICK_REACTIONS } from '@/lib/chatReactions';
 import { BUBBLE_TEXT_WRAP, bubbleImageSize, bubbleMaxWidth, bubbleQuoteWidth, bubbleVoiceWidth } from '@/lib/bubbleLayout';
 import { colors, font, radius, sp, text } from '@/theme';
 import { formatChatDay, formatTime, parseTimestamp, sameLocalDay } from '@/lib/format';
 import { formatClipDuration, WAVEFORM_BARS } from '@/lib/audioWaveform';
 import { useVoiceRecorder } from '@/lib/useVoiceRecorder';
-
-interface Message {
-  id: string;
-  sender_id: string;
-  body: string;
-  image_thumb?: string | null;
-  has_image?: boolean;
-  has_audio?: boolean;
-  audio_mime?: string | null;
-  audio_duration_ms?: number | null;
-  audio_waveform?: number[] | null;
-  reply_to_id?: string | null;
-  reactions?: ReactionRow[];
-  created_at: string;
-  pending?: boolean;
-  // Secret thread only. `expires_at` null means kept (or the timer was off when
-  // it was sent); `system_text` marks a contentless timer notice, which renders
-  // as a centred chip rather than a bubble.
-  expires_at?: string | null;
-  ttl_seconds?: number | null;
-  kept_by?: string | null;
-  /** Null until your person has actually opened the thread; their read is what starts the clock. */
-  timer_started_at?: string | null;
-  system_text?: string | null;
-}
+import type { ChatMessage as Message } from '@/lib/chatMessage';
+import { outbox } from '@/lib/chatOutbox';
+import { newMessageId } from '@/lib/outbox';
+import { CodeInput } from '@/components/CodeInput';
 
 interface TtlOption {
   seconds: number;
@@ -200,13 +179,12 @@ export default function Chat() {
   const imageSize = bubbleImageSize(maxBubble);
   // `msgs` is newest-first to feed an inverted list (newest at the bottom).
   const [msgs, setMsgs] = useState<Message[]>([]);
-  const [input, setInput] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [partnerSeen, setPartnerSeen] = useState<string | null>(null);
   const [addedIds, setAddedIds] = useState<Set<string>>(new Set());
-  const [viewer, setViewer] = useState<{ id: string; thumb: string | null; secret: boolean } | null>(null);
+  const [viewer, setViewer] = useState<{ id: string; thumb: string | null; secret: boolean; unsent: boolean } | null>(null);
   // The message being quoted by the next send (long-press a bubble to set it).
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   // Long-press opens this: React / Reply / Delete for one message.
@@ -239,6 +217,39 @@ export default function Chat() {
   }, [secret, unlocked]);
 
   const secretShown = secret && unlocked;
+  const shownRef = useRef(secretShown);
+  shownRef.current = secretShown;
+
+  // One draft per thread. They used to share one, so when the secret chat locked
+  // itself after fifteen minutes, whatever was half-typed there was left sitting
+  // in the ordinary message box.
+  const [drafts, setDrafts] = useState({ normal: '', secret: '' });
+  const input = secretShown ? drafts.secret : drafts.normal;
+  const setInput = (t: string) => setDrafts((d) => (secretShown ? { ...d, secret: t } : { ...d, normal: t }));
+  // Likewise the quote: it belongs to the thread it was picked in.
+  useEffect(() => setReplyTo(null), [secretShown]);
+
+  // The thread as shown: what is saved, with whatever is still on its way (or
+  // stuck) on top. See src/lib/outbox.ts.
+  const waiting = useSyncExternalStore(outbox.watch, outbox.getItems, outbox.getItems);
+  const items = useMemo<Message[]>(() => {
+    const saved = new Set(msgs.map((m) => m.id));
+    return [
+      ...waiting
+        .filter((w) => w.secret === secretShown && !saved.has(w.id))
+        .map((w) => ({ ...w.message, pending: w.state === 'sending', failed: w.state === 'failed' })),
+      ...msgs,
+    ];
+  }, [waiting, msgs, secretShown]);
+  useEffect(
+    () =>
+      outbox.onSent((sent, item) => {
+        successHaptic();
+        if (item.secret !== shownRef.current) return; // the other thread; it loads when opened
+        setMsgs((prev) => (prev.some((m) => m.id === sent.id) ? prev : [sent, ...prev]));
+      }),
+    []
+  );
 
   const call = useCallback(
     <T,>(path: string, opts?: { method?: string; body?: unknown }): Promise<T> =>
@@ -248,14 +259,14 @@ export default function Chat() {
 
   const jumpToMessage = useCallback(
     (id: string) => {
-      const idx = msgs.findIndex((m) => m.id === id);
+      const idx = items.findIndex((m) => m.id === id);
       // Not loaded (paginated out of the window): no jump rather than a wrong one.
       if (idx < 0) return;
       listRef.current?.scrollToIndex({ index: idx, viewPosition: 0.35, animated: true });
       setHighlightId(id);
       setTimeout(() => setHighlightId((cur) => (cur === id ? null : cur)), 1600);
     },
-    [msgs]
+    [items]
   );
 
   // Am I actually looking at this screen right now? Combines "this route is
@@ -274,6 +285,11 @@ export default function Chat() {
     const sub = AppState.addEventListener('change', (state) => setForegrounded(state === 'active'));
     return () => sub.remove();
   }, []);
+  // Coming back to the app (or unlocking) is the moment a stuck message is most
+  // likely to go through, so try before they have to ask.
+  useEffect(() => {
+    if (foregrounded) outbox.retryFailed((i) => !i.secret || isUnlocked());
+  }, [foregrounded, secretShown]);
   const updateMyActivity = useChatPresence(foregrounded, { screen: 'chat' });
   const partnerPresence = usePartnerPresence();
   const partnerActivity =
@@ -321,6 +337,10 @@ export default function Chat() {
       ttlLabel?: string;
       ttlOptions?: TtlOption[];
     }>('');
+    // The thread was switched while this was loading: these are not its messages.
+    if (shownRef.current !== secretShown) return;
+    // Anything the server already has was sent, even if we never heard back.
+    for (const w of outbox.getItems()) if (data.messages.some((m) => m.id === w.id)) outbox.remove(w.id);
     setMsgs(data.messages.slice().reverse());
     setHasMore(data.hasMore);
     setPartnerSeen(data.partnerSeenAt);
@@ -331,15 +351,18 @@ export default function Chat() {
     }
     setLoaded(true);
     markSeen();
-  }, [call, markSeen]);
+  }, [call, markSeen, secretShown]);
 
+  // Keyed on the partner's id: every session refresh hands us a new object, and
+  // that used to blank and reload the whole thread, mid-send included.
+  const partnerId = partner?.id;
   useEffect(() => {
-    if (status === 'signedIn' && partner) {
+    if (status === 'signedIn' && partnerId) {
       setLoaded(false);
       setMsgs([]);
       load().catch(() => setLoaded(true));
     }
-  }, [status, partner, load]);
+  }, [status, partnerId, load]);
 
   // The unread mark on the Secret toggle. Read from the ORDINARY unread
   // endpoint, which returns the secret count without needing an unlock grant:
@@ -460,7 +483,7 @@ export default function Chat() {
     }
   };
 
-  const sendMessage = async (opts: {
+  const sendMessage = (opts: {
     body?: string;
     imageData?: string;
     imageThumb?: string;
@@ -469,11 +492,13 @@ export default function Chat() {
     const bodyText = (opts.body ?? '').trim();
     if (!bodyText && !opts.imageData && !opts.audio) return;
     clearTyping();
-    const quoted = replyTo;
+    const id = newMessageId();
+    const toSecret = secretShown;
+    const replyToId = replyTo?.id ?? null;
     setInput('');
     setReplyTo(null);
-    const temp: Message = {
-      id: `temp-${Date.now()}`,
+    const message: Message = {
+      id,
       sender_id: user!.id,
       body: bodyText,
       image_thumb: opts.imageThumb ?? null,
@@ -482,36 +507,32 @@ export default function Chat() {
       audio_mime: opts.audio?.mime ?? null,
       audio_duration_ms: opts.audio?.durationMs ?? null,
       audio_waveform: opts.audio?.waveform ?? null,
-      reply_to_id: quoted?.id ?? null,
+      reply_to_id: replyToId,
       created_at: new Date().toISOString(),
-      // Optimistically show the timer this message is about to get, so the
-      // countdown does not pop into existence a moment after it appears.
-      // No optimistic expiry any more: a message waits, unexpiring, until your
+      // No optimistic expiry: a secret message waits, unexpiring, until your
       // person has actually read it.
       expires_at: null,
       timer_started_at: null,
-      pending: true,
     };
-    setMsgs((prev) => [temp, ...prev]);
-    try {
-      const { message } = await call<{ message: Message }>('', {
-        method: 'POST',
-        body: {
-          body: bodyText || undefined,
-          imageData: opts.imageData,
-          imageThumb: opts.imageThumb,
-          audio: opts.audio,
-          replyToId: quoted && !quoted.id.startsWith('temp-') ? quoted.id : undefined,
-        },
-      });
-      successHaptic();
-      setMsgs((prev) => prev.map((x) => (x.id === temp.id ? message : x)));
-    } catch {
-      setMsgs((prev) => prev.filter((x) => x.id !== temp.id));
-      if (bodyText) setInput(bodyText);
-      if (quoted) setReplyTo(quoted);
-      if (opts.audio) toast.show('Could not send that voice note. Try again.');
-    }
+    const request = {
+      method: 'POST',
+      body: {
+        id,
+        body: bodyText || undefined,
+        imageData: opts.imageData,
+        imageThumb: opts.imageThumb,
+        audio: opts.audio,
+        replyToId: replyToId ?? undefined,
+      },
+      // Words are quick or stuck. A photo or a voice note may just be slow.
+      timeoutMs: opts.imageData || opts.audio ? 60_000 : 15_000,
+    };
+    void outbox.send({ id, secret: toSecret, message }, async () => {
+      const res = toSecret
+        ? await secretApi<{ message: Message }>('/api/secret-chat', request)
+        : await api<{ message: Message }>('/api/messages', request);
+      return res.message;
+    });
   };
 
   const pickImage = async () => {
@@ -566,7 +587,7 @@ export default function Chat() {
       const clip = await voice.finish();
       if (!clip) return; // too short to bother with; recorder already stopped
       const data = await readAsDataUri(clip.uri, clip.mime);
-      await sendMessage({
+      sendMessage({
         audio: { data, mime: clip.mime, durationMs: clip.durationMs, waveform: clip.waveform },
       });
     } catch {
@@ -660,7 +681,7 @@ export default function Chat() {
   };
 
   const addToTimeline = async (m: Message) => {
-    if (m.pending || m.id.startsWith('temp-') || addedIds.has(m.id)) return;
+    if (m.pending || m.failed || addedIds.has(m.id)) return;
     setAddedIds((s) => new Set(s).add(m.id));
     try {
       await api(`/api/messages/${m.id}`, { method: 'POST', body: { action: 'to-timeline' } });
@@ -746,7 +767,7 @@ export default function Chat() {
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <FlatList
             ref={listRef}
-            data={msgs}
+            data={items}
             inverted
             keyExtractor={(m) => m.id}
             contentContainerStyle={styles.list}
@@ -757,7 +778,7 @@ export default function Chat() {
             onScrollToIndexFailed={(info) => {
               listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
               setTimeout(() => {
-                if (info.index < msgs.length) {
+                if (info.index < items.length) {
                   listRef.current?.scrollToIndex({ index: info.index, viewPosition: 0.35, animated: true });
                 }
               }, 80);
@@ -784,7 +805,7 @@ export default function Chat() {
                 );
               }
               const mine = item.sender_id === user?.id;
-              const prev = msgs[index + 1]; // the OLDER neighbour (inverted list)
+              const prev = items[index + 1]; // the OLDER neighbour (inverted list)
               const grouped = prev && prev.sender_id === item.sender_id;
               // A day divider sits at the visual top of each day's block: show it
               // above the OLDEST message of a day (the one whose older neighbour
@@ -799,7 +820,7 @@ export default function Chat() {
                       </Text>
                     </View>
                   )}
-                  <SwipeToReply onReply={() => setReplyTo(item)} disabled={item.pending} mine={mine}>
+                  <SwipeToReply onReply={() => setReplyTo(item)} disabled={item.pending || item.failed} mine={mine}>
                     <Bubble
                       message={item}
                       mine={mine}
@@ -816,14 +837,21 @@ export default function Chat() {
                       countdown={secretShown ? formatRemaining(remainingMs(item.expires_at)) : null}
                       kept={secretShown && !!item.kept_by}
                       onOpenImage={() =>
-                        item.image_thumb && setViewer({ id: item.id, thumb: item.image_thumb, secret: secretShown })
+                        item.image_thumb && setViewer({
+                          id: item.id,
+                          thumb: item.image_thumb,
+                          secret: secretShown,
+                          unsent: !!(item.pending || item.failed), // nothing on the server to fetch yet
+                        })
                       }
                       // "Add to timeline" copies a photo into permanent,
                       // non-expiring storage, which is the one thing a
                       // disappearing message must never offer. The server
                       // refuses it too; this just never shows the button.
                       onAddToTimeline={secretShown ? undefined : () => addToTimeline(item)}
-                      onOpenActions={() => !item.pending && setActionsFor(item)}
+                      onOpenActions={() => !item.pending && !item.failed && setActionsFor(item)}
+                      onRetry={() => void outbox.retry(item.id)}
+                      onDiscard={() => outbox.remove(item.id)}
                       onToggleReaction={(emoji) => toggleReaction(item, emoji)}
                       onJumpToQuote={item.reply_to_id ? () => jumpToMessage(item.reply_to_id!) : undefined}
                     />
@@ -1021,28 +1049,11 @@ function CodeSheet({
           : 'Four digits and you are in.'}
       </Text>
       <Text style={styles.codeLabel}>{setting ? 'Your code' : 'Code'}</Text>
-      <TextInput
-        value={code}
-        onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 4))}
-        placeholder="••••"
-        placeholderTextColor={colors.inkFaint}
-        keyboardType="number-pad"
-        secureTextEntry
-        style={styles.codeInput}
-        autoFocus
-      />
+      <CodeInput value={code} onChange={setCode} label="Secret chat code" autoFocus />
       {setting && (
         <>
           <Text style={styles.codeLabel}>Once more</Text>
-          <TextInput
-            value={confirm}
-            onChangeText={(t) => setConfirm(t.replace(/\D/g, '').slice(0, 4))}
-            placeholder="••••"
-            placeholderTextColor={colors.inkFaint}
-            keyboardType="number-pad"
-            secureTextEntry
-            style={styles.codeInput}
-          />
+          <CodeInput value={confirm} onChange={setConfirm} label="Secret chat code once more" />
         </>
       )}
       {error && <Text style={styles.codeError}>{error}</Text>}
@@ -1353,6 +1364,8 @@ function Bubble({
   onOpenImage,
   onAddToTimeline,
   onOpenActions,
+  onRetry,
+  onDiscard,
   onToggleReaction,
   onJumpToQuote,
 }: {
@@ -1381,6 +1394,9 @@ function Bubble({
   onAddToTimeline?: () => void;
   /** A tap on the bubble opens the React / Reply / Delete sheet (the small ✦ mark is the hint). */
   onOpenActions: () => void;
+  /** For one of yours that would not go. */
+  onRetry: () => void;
+  onDiscard: () => void;
   onToggleReaction: (emoji: string) => void;
   /** Tapping the quoted preview scrolls to the original message. */
   onJumpToQuote?: () => void;
@@ -1453,7 +1469,7 @@ function Bubble({
               messageId={message.id}
               onDark={onDark}
               secret={secret}
-              pending={!!message.pending}
+              pending={!!message.pending || !!message.failed}
               waveform={message.audio_waveform ?? []}
               durationMs={message.audio_duration_ms ?? 0}
               width={voiceWidth}
@@ -1481,7 +1497,7 @@ function Bubble({
               ✦
             </Text>
             <Text style={[styles.time, onDark ? { color: colors.onSealed } : { color: colors.inkFaint }, noSelect]}>
-              {message.pending ? 'Sending…' : formatTime(message.created_at)}
+              {message.pending ? 'Sending…' : message.failed ? 'Not sent' : formatTime(message.created_at)}
             </Text>
             {/* Secret thread only: how long this one has left, or a pin when it
                 has been kept out of the timer's way. */}
@@ -1514,7 +1530,17 @@ function Bubble({
             ))}
           </View>
         )}
-        {hasImage && !message.pending && onAddToTimeline && (
+        {message.failed && (
+          <View style={styles.failedRow}>
+            <Pressable onPress={onRetry} hitSlop={8}>
+              <Text style={[styles.failedText, { color: secret ? colors.onSealed : colors.danger }]}>Try again</Text>
+            </Pressable>
+            <Pressable onPress={onDiscard} hitSlop={8}>
+              <Text style={[styles.failedText, { color: secret ? colors.onSealedMuted : colors.inkMuted }]}>Remove</Text>
+            </Pressable>
+          </View>
+        )}
+        {hasImage && !message.pending && !message.failed && onAddToTimeline && (
           <Pressable onPress={onAddToTimeline} hitSlop={6} style={styles.addRow} disabled={added}>
             <ImageDown size={13} color={added ? colors.positive : colors.inkMuted} strokeWidth={1.75} />
             <Text style={[styles.addText, added && { color: colors.positive }]}>
@@ -1565,7 +1591,7 @@ function VoiceBubble({
   }, [audioUri]);
 
   const onToggle = async () => {
-    if (pending || messageId.startsWith('temp-') || loading) return;
+    if (pending || loading) return;
     if (audioUri) {
       status.playing ? player.pause() : player.play();
       return;
@@ -1634,14 +1660,14 @@ function ImageViewer({
   viewer,
   onClose,
 }: {
-  viewer: { id: string; thumb: string | null; secret: boolean } | null;
+  viewer: { id: string; thumb: string | null; secret: boolean; unsent: boolean } | null;
   onClose: () => void;
 }) {
   const [full, setFull] = useState<string | null>(null);
 
   useEffect(() => {
     setFull(null);
-    if (!viewer || viewer.id.startsWith('temp-')) return;
+    if (!viewer || viewer.unsent) return;
     // Same split as the voice clip: a secret photo is sealed under its own
     // message key and only the gated route can open it.
     const fetchFull = viewer.secret
@@ -1767,22 +1793,6 @@ const styles = StyleSheet.create({
   // dots. The old version put "Type it again" INSIDE a title-sized input with
   // 12px letter-spacing, which stretched a short instruction across the sheet.
   codeLabel: { ...text.caption, color: colors.inkFaint, marginBottom: sp.xs },
-  codeInput: {
-    ...text.title,
-    color: colors.ink,
-    textAlign: 'center',
-    letterSpacing: 12,
-    // Compensate for the trailing letter-spacing so four dots sit optically
-    // centred rather than pushed left.
-    paddingLeft: 12,
-    paddingVertical: sp.md,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: radius.md,
-    backgroundColor: colors.surfaceRaised,
-    marginBottom: sp.base,
-    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : null),
-  },
   codeError: { ...text.caption, color: colors.danger, marginTop: sp.md },
   codeHelp: { ...text.caption, color: colors.inkFaint, marginTop: sp.md, textAlign: 'center' },
   // Chrome that normally sits on parchment and has to flip on the dark ground.
@@ -2028,6 +2038,8 @@ const styles = StyleSheet.create({
     textTransform: 'none',
     letterSpacing: 0,
   },
+  failedRow: { flexDirection: 'row', gap: sp.base, marginTop: sp.xs, paddingHorizontal: sp.xs },
+  failedText: { ...text.caption, fontWeight: '600' },
   addRow: {
     flexDirection: 'row',
     alignItems: 'center',

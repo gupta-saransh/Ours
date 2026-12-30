@@ -1,5 +1,6 @@
 import { one } from '../_lib/db';
-import { hashPassword, requireUser, signToken, verifyPassword } from '../_lib/auth';
+import { hashPassword, requireUser, sessionOf, signSession, verifyPassword } from '../_lib/auth';
+import { endOtherSessions, openSession } from '../_lib/sessions';
 import { route, requireString, HttpError } from '../_lib/respond';
 
 /**
@@ -23,10 +24,17 @@ export default route(['POST'], async (req, res) => {
     throw new HttpError(400, 'Choose a password different from your current one');
   }
 
-  await one('UPDATE users SET password_hash = $2, password_changed_at = now() WHERE id = $1 RETURNING id', [
-    user.id,
-    hashPassword(newPassword),
-  ]);
+  // Stamped at the new token's own iat, never now(): see signSession.
+  // Same session, new token, so this device keeps its notifications.
+  const current = sessionOf(req)?.id;
+  const { token, issuedAt, sessionId } = current
+    ? { ...signSession(user.id, current), sessionId: current }
+    : await openSession(req, user.id);
+  await one(
+    'UPDATE users SET password_hash = $2, password_changed_at = to_timestamp($3) WHERE id = $1 RETURNING id',
+    [user.id, hashPassword(newPassword), issuedAt]
+  );
+  await endOtherSessions(user.id, sessionId);
 
-  res.status(200).json({ token: signToken(user.id), user });
+  res.status(200).json({ token, user });
 });

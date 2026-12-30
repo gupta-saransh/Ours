@@ -1,10 +1,13 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
-import { api, ApiError, setAuthToken, setUnauthorizedHandler } from './api';
+import { api, ApiError, getAuthToken, setAuthToken, setClientKind, setUnauthorizedHandler } from './api';
 import { loadAuthSnapshot, loadToken, saveAuthSnapshot, saveToken } from './storage';
 import { claimSession, clearStashedSession, stashSession } from './handoff';
 import { releaseWebPushForSignOut } from './push-web';
 import { logEvent } from './log';
+import { isStandalone } from './install';
+import { outbox } from './chatOutbox';
+import { lock } from './secretChat';
 import { isThemePresetId, persistThemePreset, themePreset } from '@/theme';
 
 export interface User {
@@ -43,7 +46,17 @@ interface MeResponse {
   encryption?: boolean;
   encryptionCode?: string | null;
   needsOnboarding?: boolean;
+  /** Null: this token has no session of its own yet. Absent: an older server. */
+  sessionId?: string | null;
+  /** A renewed token, when the one we sent was getting old. */
+  token?: string;
 }
+
+setClientKind(
+  Platform.OS === 'android' ? 'android-app' : Platform.OS === 'ios' ? 'ios-app' : isStandalone() ? 'home-screen' : 'browser'
+);
+
+const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 /**
  * Is this failure the session actually ending?
@@ -63,6 +76,8 @@ interface AuthContextValue {
   couple: Couple | null;
   partner: Partner | null;
   token: string | null;
+  /** Why the server ended the last session, to say on the sign-in screen. Null after an ordinary sign-out. */
+  signedOutReason: string | null;
   encryption: boolean; // server confirms envelope encryption at rest is active
   encryptionCode: string | null; // "seal code": same for both partners, derived from the couple's key
   /** True only for a brand new signup that has not finished the first-run flow. */
@@ -103,12 +118,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [encryption, setEncryption] = useState(false);
   const [encryptionCode, setEncryptionCode] = useState<string | null>(null);
   const [needsOnboarding, setNeedsOnboarding] = useState(false);
+  const [signedOutReason, setSignedOutReason] = useState<string | null>(null);
 
   const applySession = useCallback(async (newToken: string, newUser: User) => {
     setAuthToken(newToken);
     await saveToken(newToken);
     setToken(newToken);
     setUser(newUser);
+    setSignedOutReason(null);
     setStatus('signedIn');
     // Leave it where the home-screen app can pick it up, so installing does not
     // dump them back on the sign-in screen. Best effort, never blocks.
@@ -117,6 +134,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const clearSession = useCallback(async () => {
     setAuthToken(null);
+    // Nothing of this account may be sent, or stay unlocked, under the next one.
+    outbox.clear();
+    lock();
     await saveToken(null);
     setToken(null);
     setUser(null);
@@ -158,21 +178,54 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const replaceToken = useCallback(async (next: string) => {
+    setAuthToken(next);
+    setToken(next);
+    await saveToken(next);
+  }, []);
+
+  /**
+   * Give this device a session of its own, so it appears in the signed-in
+   * devices list and can be ended without ending another. Needed for a token
+   * from before sessions existed, and for one handed over by the browser at
+   * install, which would otherwise share the browser's. Failing costs nothing.
+   */
+  const adopting = useRef(false);
+  const adoptSession = useCallback(async () => {
+    if (adopting.current) return;
+    adopting.current = true;
+    const asked = getAuthToken();
+    try {
+      const { token: own } = await api<{ token: string }>('/api/auth/sessions', { method: 'POST', body: { action: 'new' } });
+      if (own && getAuthToken() === asked) await replaceToken(own);
+    } catch {
+      // Next launch tries again.
+    } finally {
+      adopting.current = false;
+    }
+  }, [replaceToken]);
+
   const refresh = useCallback(async () => {
-    const data = await api<MeResponse>('/api/auth/me');
+    const asked = getAuthToken();
+    const { token: renewed, ...data } = await api<MeResponse>('/api/auth/me');
+    // Signed out, or in as somebody else, while this was in flight.
+    if (getAuthToken() !== asked) return;
     applyMe(data);
     // Cache it for the next cold launch. Fire and forget: a storage failure
     // costs a round trip later, it must never fail the refresh itself.
     void saveAuthSnapshot(data);
-  }, [applyMe]);
+    if (renewed) await replaceToken(renewed);
+    else if (data.sessionId === null) await adoptSession();
+  }, [applyMe, replaceToken, adoptSession]);
 
   // The server can end this session while the app is open: a password change,
-  // or someone signing in on another device, since it is one device at a time.
+  // or someone signing this device out from another one.
   // Land on the sign-in screen straight away instead of leaving a dead app
   // throwing 401s from every screen the person touches.
   useEffect(() => {
     setUnauthorizedHandler((message) => {
       logEvent('session.revoked_by_server', { reason: message });
+      setSignedOutReason(message);
       // clearSession FIRST, for two reasons. It nulls the auth token, so the
       // push release below cannot 401 its way straight back into this handler;
       // and the release is what stops a device that is no longer signed in
@@ -191,6 +244,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     (async () => {
       let stored = await loadToken();
+      let handedOver = false;
       if (!stored) {
         // Nothing stored. This may be the home-screen app's very first launch,
         // which on iOS starts with an empty storage jar even though the person
@@ -198,6 +252,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const handed = await claimSession();
         if (handed) {
           stored = handed;
+          handedOver = true;
           await saveToken(handed);
           logEvent('session.handoff_claimed');
         }
@@ -208,6 +263,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       setAuthToken(stored);
       setToken(stored);
+      if (handedOver) await adoptSession();
 
       // Open from the cached account when there is one. This is the fix for
       // "I close the app and come back signed out": launching used to block on
@@ -225,19 +281,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      try {
-        await refresh();
-        setStatus('signedIn');
-      } catch (err) {
-        // Only a real 401 ends the session. Anything else (offline, a cold
-        // start, a 500) leaves the TOKEN ALONE and simply shows the sign-in
-        // screen for now, so the next launch with a working connection picks
-        // the session straight back up with nothing retyped.
-        if (sessionIsGone(err)) await clearSession();
-        else setStatus('signedOut');
+      // No cached account to open from, so this one launch does need the
+      // server. Give a bad connection a few chances before showing the sign-in
+      // screen, which to the person reads as "it logged me out again".
+      for (const delay of [0, 1_000, 3_000]) {
+        if (delay) await wait(delay);
+        try {
+          await refresh();
+          setStatus('signedIn');
+          return;
+        } catch (err) {
+          // Only a real 401 ends the session.
+          if (sessionIsGone(err)) {
+            await clearSession();
+            return;
+          }
+        }
       }
+      // Still unreachable. The TOKEN IS LEFT ALONE, so the next launch with a
+      // working connection picks the session straight back up.
+      logEvent('session.launch_unreachable');
+      setStatus('signedOut');
     })();
-  }, [refresh, clearSession, applyMe]);
+  }, [refresh, clearSession, applyMe, adoptSession]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -246,6 +312,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       couple,
       partner,
       token,
+      signedOutReason,
       encryption,
       encryptionCode,
       needsOnboarding,
@@ -333,6 +400,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       couple,
       partner,
       token,
+      signedOutReason,
       encryption,
       encryptionCode,
       needsOnboarding,

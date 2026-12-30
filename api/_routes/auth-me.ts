@@ -1,5 +1,5 @@
 import { one } from '../_lib/db';
-import { requireUser } from '../_lib/auth';
+import { renewedToken, requireUser, sessionOf } from '../_lib/auth';
 import { encryptionEnabled, keyFingerprint } from '../_lib/envelope';
 import { route } from '../_lib/respond';
 
@@ -61,5 +61,9 @@ export default route(['GET'], async (req, res) => {
     encryption: encryptionEnabled(),
     encryptionCode,
     needsOnboarding: onboardingRow?.needs_onboarding ?? false,
+    // Null means a token from before v31: the app then asks for a session of its
+    // own (POST /api/auth/sessions), so this device shows up in the list too.
+    sessionId: sessionOf(req)?.id ?? null,
+    token: renewedToken(req, user.id),
   });
 });

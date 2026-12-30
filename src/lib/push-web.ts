@@ -208,7 +208,9 @@ export async function enableWebPush(): Promise<boolean> {
  * came from.
  */
 export async function releaseWebPushForSignOut(): Promise<void> {
-  await api('/api/auth/profile', { method: 'PATCH', body: { pushToken: null } }).catch(() => {});
+  // Ends this session, and stops notifications only if THIS device is the one
+  // receiving them: signing out in a browser must not silence the phone.
+  await api('/api/auth/sessions?id=current', { method: 'DELETE', timeoutMs: 8_000 }).catch(() => {});
   if (Platform.OS === 'web') {
     try {
       const reg = await navigator.serviceWorker?.getRegistration();
